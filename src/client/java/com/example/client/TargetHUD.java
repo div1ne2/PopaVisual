@@ -3,7 +3,7 @@ package com.example.client;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.PlayerFaceRenderer;
+import net.minecraft.client.gui.components.PlayerFaceExtractor; // Изменено
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.LivingEntity;
@@ -53,7 +53,7 @@ public class TargetHUD extends Module {
 
         LivingEntity found = null;
 
-        // 1. Недавняя атака по цели (в пределах 12 блоков)
+        // 1. Атака по цели в пределах 12 блоков
         if (mc.player.getLastHurtMob() instanceof LivingEntity hurt
                 && hurt != mc.player && hurt.isAlive()
                 && mc.player.distanceTo(hurt) <= 12.0f) {
@@ -61,7 +61,7 @@ public class TargetHUD extends Module {
             found = hurt;
         }
 
-        // 2. Наведение прицела (в пределах 4.5 блоков)
+        // 2. Наведение прицела в пределах 4.5 блоков
         if (found == null && mc.crosshairPickEntity instanceof LivingEntity looked
                 && looked != mc.player && looked.isAlive()
                 && mc.player.distanceTo(looked) <= 4.5f) {
@@ -75,7 +75,7 @@ public class TargetHUD extends Module {
             }
             target = found;
         } else if (target != null) {
-            // Исчезает через 4 секунды (80 тиков) после удара или выхода из прицела
+            // Исчезает через 4 секунды (80 тиков) после удара или выхода из фокуса
             boolean expired = (mc.player.tickCount - lastAttackTick) > 80;
             boolean invalid = !target.isAlive() || target.isRemoved()
                     || mc.player.distanceTo(target) > 15.0f;
@@ -104,7 +104,7 @@ public class TargetHUD extends Module {
             displayHealth = renderTarget.getHealth();
         }
 
-        // 1. Фоновая скруглённая стеклянная капсула
+        // 1. Фоновая капсула
         drawBorderedRoundedRect(g, x, y, WIDTH, HEIGHT, 8, CARD_BG, CARD_BORDER);
 
         // 2. Аватарка / Бейдж цели слева
@@ -158,13 +158,13 @@ public class TargetHUD extends Module {
             Identifier skin = getPlayerSkin(player);
             if (skin != null) {
                 try {
-                    PlayerFaceRenderer.draw(g, skin, ax, ay, size);
+                    // Изменено: PlayerFaceExtractor.extractRenderState
+                    PlayerFaceExtractor.extractRenderState(g, skin, ax, ay, size, true, false, -1);
                     return;
                 } catch (Throwable ignored) {}
             }
         }
 
-        // Если это моб или скин не загружен — рисуем чистую иконку прицела или первую букву
         if (entity instanceof Player) {
             String init = entity.getName().getString();
             String letter = init.isEmpty() ? "P" : init.substring(0, 1).toUpperCase(Locale.ROOT);
@@ -187,18 +187,14 @@ public class TargetHUD extends Module {
         }
     }
 
-    /** Отрисовка круглого неонового спидометра/кольца здоровья со значением HP по центру */
     private void drawCircularHealthGauge(GuiGraphicsExtractor g, Minecraft mc,
                                          int cx, int cy, int radius,
                                          float hp, float maxHp, float pct) {
-        // Фоновое кольцо трека (темное)
         drawRing(g, cx, cy, radius, 3, BAR_TRACK);
 
-        // Цветное кольцо прогресса здоровья
         int gaugeColor = lerpColor(COLOR_START, COLOR_END, pct);
         drawProgressRing(g, cx, cy, radius, 3, pct, gaugeColor);
 
-        // Текст HP в центре
         String hpText = hp >= 99.5f ? "99+" : (hp % 1.0f == 0.0f ? String.format(Locale.ROOT, "%.0f", hp) : String.format(Locale.ROOT, "%.1f", hp));
         FontHelper.drawCentered(g, mc.font, hpText, cx, cy - 4, TEXT_WHITE, false);
     }
@@ -224,7 +220,6 @@ public class TargetHUD extends Module {
             for (int x = -r; x <= r; x++) {
                 int distSq = x * x + y * y;
                 if (distSq <= r * r && distSq >= rIn * rIn) {
-                    // Угол начиная сверху (-PI/2) по часовой стрелке
                     double angle = Math.atan2(y, x) + (Math.PI / 2.0);
                     if (angle < 0) angle += 2.0 * Math.PI;
 
