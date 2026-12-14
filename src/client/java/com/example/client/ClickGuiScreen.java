@@ -3,7 +3,7 @@ package com.example.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.PlayerFaceRenderer;
+import net.minecraft.client.gui.components.PlayerFaceExtractor; // Изменено
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
@@ -289,7 +289,7 @@ public class ClickGuiScreen extends Screen {
         // 1. Полупрозрачное затемнение заднего плана
         graphics.fill(0, 0, this.width, this.height, 0x88000000);
 
-        // 2. Отрисовка всех включенных HUD под окном ClickGUI (с возможностью перетаскивания)
+        // 2. Отрисовка всех включенных HUD под окном ClickGUI
         HudDragManager.renderAllHudWidgets(graphics, mouseX, mouseY);
 
         // 3. Основная панель ClickGUI
@@ -301,7 +301,7 @@ public class ClickGuiScreen extends Screen {
         graphics.fill(layout.panelX + 1, layout.panelY + HEADER_HEIGHT,
                 layout.panelX + PANEL_WIDTH - 1, layout.panelY + HEADER_HEIGHT + 1, COLOR_HEADER_SEP);
 
-        // 5. Scissor для области контента с модулями
+        // 5. Scissor для области контента с карточками модулей
         graphics.enableScissor(layout.contentLeft - 2, layout.contentTop - 2,
                 layout.contentRight + 2, layout.contentBottom + 2);
 
@@ -327,7 +327,7 @@ public class ClickGuiScreen extends Screen {
 
         graphics.disableScissor();
 
-        // 6. Подвал (Футер с подсказками)
+        // 6. Подвал (Футер)
         String footer = "LMB - toggle  |  RMB - settings  |  Drag HUDs in Chat";
         FontHelper.drawText(graphics, this.font, footer,
                 layout.panelX + 16, layout.panelY + PANEL_HEIGHT - 15, COLOR_TEXT_DIM, false);
@@ -341,13 +341,13 @@ public class ClickGuiScreen extends Screen {
         int x = layout.panelX;
         int y = layout.panelY;
 
-        // Слева: аккуратная стильная буква 'P' в неоновом бейдже (логотип PopaVisuals)
+        // Слева: стильная буква 'P' в неоновом бейдже (логотип PopaVisuals)
         int logoX = x + 16;
         int logoY = y + 12;
         Module.fillRoundedRect(g, logoX, logoY, 20, 20, 5, accent);
         FontHelper.drawCentered(g, this.font, "P", logoX + 10, logoY + 6, COLOR_TEXT_ACTIVE, false);
 
-        // Вкладки категорий или поле поиска
+        // Вкладки категорий или строка поиска
         if (searchFocused || !searchQuery.isEmpty()) {
             int boxX = x + 44;
             int boxY = y + 10;
@@ -409,20 +409,20 @@ public class ClickGuiScreen extends Screen {
             Identifier skin = getPlayerSkin(mc.player);
             if (skin != null) {
                 try {
-                    PlayerFaceRenderer.draw(g, skin, ax + 1, ay + 1, size - 2);
+                    // Изменено: PlayerFaceExtractor.extractRenderState
+                    PlayerFaceExtractor.extractRenderState(g, skin, ax + 1, ay + 1, size - 2, true, false, -1);
                     renderedHead = true;
                 } catch (Throwable ignored) {}
             }
         }
 
         if (!renderedHead) {
-            // Резервный отрисовщик аватарки
             String name = (mc.player != null) ? mc.player.getName().getString() : "P";
             String letter = name.isEmpty() ? "P" : name.substring(0, 1).toUpperCase(Locale.ROOT);
             FontHelper.drawCentered(g, this.font, letter, ax + size / 2.0f, ay + size / 2.0f - 4, 0xFFDDD9EA, false);
         }
 
-        // Зеленый индикатор онлайна в правом нижнем углу аватарки
+        // Зелёный статус онлайна
         g.fill(ax + size - 5, ay + size - 5, ax + size, ay + size, 0xFF2BD67B);
         g.fill(ax + size - 4, ay + size - 4, ax + size - 1, ay + size - 1, 0xFFFFFFFF);
     }
@@ -441,18 +441,15 @@ public class ClickGuiScreen extends Screen {
     }
 
     private void drawSearchIcon(GuiGraphicsExtractor g, int x, int y, int color) {
-        // Чистая 10x10 лупа
         g.fill(x + 2, y,     x + 8, y + 2, color);
         g.fill(x + 2, y + 6, x + 8, y + 8, color);
         g.fill(x,     y + 2, x + 2, y + 6, color);
         g.fill(x + 8, y + 2, x + 10, y + 6, color);
-        // Ручка
         g.fill(x + 7, y + 7, x + 11, y + 9, color);
         g.fill(x + 9, y + 9, x + 12, y + 12, color);
     }
 
     private void drawThemeIcon(GuiGraphicsExtractor g, int x, int y, int color) {
-        // Чистая иконка палитры / темы
         g.fill(x + 3, y + 3, x + 9, y + 9, color);
         g.fill(x + 5, y,     x + 7, y + 2, color);
         g.fill(x + 5, y + 10, x + 7, y + 12, color);
@@ -484,14 +481,12 @@ public class ClickGuiScreen extends Screen {
         int textColor = enabled ? COLOR_TEXT_ACTIVE : COLOR_TEXT_DISABLED;
         FontHelper.drawText(g, this.font, m.getName(), x + 14, y + (h - 8) / 2.0f, textColor, false);
 
-        // Кнопка '...' для раскрытия настроек
         int dotsX = x + w - 58;
         int dotsY = y + (h - 8) / 2;
         boolean dotsHover = mouseX >= dotsX - 4 && mouseX <= dotsX + 18
                 && mouseY >= y + 4 && mouseY <= y + h - 4;
         FontHelper.drawText(g, this.font, "...", dotsX, dotsY, dotsHover ? COLOR_TEXT_ACTIVE : COLOR_TEXT_DIM, false);
 
-        // Тумблер (Switch)
         int toggleW = 26;
         int toggleH = 14;
         int toggleX = x + w - toggleW - 12;
@@ -602,18 +597,15 @@ public class ClickGuiScreen extends Screen {
 
     private void drawDockCategoryIcon(GuiGraphicsExtractor g, int x, int y, int index, int color) {
         if (index == 0) {
-            // Visuals
             g.fill(x, y + 2, x + 16, y + 4, color);
             g.fill(x + 4, y, x + 8, y + 6, color);
             g.fill(x, y + 10, x + 16, y + 12, color);
             g.fill(x + 10, y + 8, x + 14, y + 14, color);
         } else if (index == 1) {
-            // HUD
             g.fill(x, y + 1, x + 6, y + 15, color);
             g.fill(x + 10, y + 1, x + 16, y + 15, color);
             g.fill(x + 2, y + 4, x + 4, y + 12, 0x00000000);
         } else {
-            // Utilities
             g.fill(x, y, x + 7, y + 7, color);
             g.fill(x + 9, y, x + 16, y + 7, color);
             g.fill(x, y + 9, x + 7, y + 16, color);
@@ -673,7 +665,6 @@ public class ClickGuiScreen extends Screen {
             return super.mouseClicked(event, doubleClick);
         }
 
-        // Клик по нижней док-панели
         if (insideDock && button == InputConstants.MOUSE_BUTTON_LEFT) {
             searchFocused = false;
             Module.Category[] cats = Module.Category.values();
@@ -695,7 +686,6 @@ public class ClickGuiScreen extends Screen {
             return true;
         }
 
-        // Клик по шапке
         if (mouseY >= panelY && mouseY <= panelY + HEADER_HEIGHT
                 && mouseX >= panelX && mouseX <= panelX + PANEL_WIDTH) {
             int rightX = panelX + PANEL_WIDTH - 16;
@@ -739,7 +729,6 @@ public class ClickGuiScreen extends Screen {
             return super.mouseClicked(event, doubleClick);
         }
 
-        // Клик вне области карточек
         if (mouseX < layout.contentLeft - 2 || mouseX > layout.contentRight + 2
                 || mouseY < layout.contentTop - 2 || mouseY > layout.contentBottom + 2) {
             searchFocused = false;
@@ -748,7 +737,6 @@ public class ClickGuiScreen extends Screen {
 
         searchFocused = false;
 
-        // Клик по табам ViewModel (Main Hand / Off Hand)
         for (CardLayout card : layout.cards) {
             if (!card.expanded) continue;
             if (card.module instanceof ViewModel) {
@@ -770,7 +758,6 @@ public class ClickGuiScreen extends Screen {
             }
         }
 
-        // Клик по слайдерам
         for (SliderRowLayout sl : layout.sliders) {
             if (button == InputConstants.MOUSE_BUTTON_LEFT
                     && mouseX >= sl.sliderX && mouseX <= sl.sliderX + sl.sliderWidth
@@ -781,14 +768,12 @@ public class ClickGuiScreen extends Screen {
             }
         }
 
-        // Клик по карточке модуля (Включение / Раскрытие)
         for (CardLayout card : layout.cards) {
             if (mouseX >= card.x && mouseX <= card.x + card.width
                     && mouseY >= card.y && mouseY <= card.y + card.height) {
 
                 Module m = card.module;
 
-                // ПКМ — раскрыть / скрыть настройки
                 if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
                     if (!expandedModules.remove(m)) {
                         expandedModules.add(m);
@@ -796,17 +781,14 @@ public class ClickGuiScreen extends Screen {
                     return true;
                 }
 
-                // ЛКМ
                 if (button == InputConstants.MOUSE_BUTTON_LEFT) {
                     int dotsX = card.x + card.width - 62;
-                    // Клик по троеточию
                     if (mouseX >= dotsX && mouseX <= dotsX + 20) {
                         if (!expandedModules.remove(m)) {
                             expandedModules.add(m);
                         }
                         return true;
                     }
-                    // Клик по телу карточки или тумблеру — переключить состояние
                     m.toggle();
                     return true;
                 }
