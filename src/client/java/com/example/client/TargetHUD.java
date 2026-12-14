@@ -3,9 +3,7 @@ package com.example.client;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.PlayerFaceExtractor; // Изменено
 import net.minecraft.client.gui.screens.ChatScreen;
-import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 
@@ -53,7 +51,6 @@ public class TargetHUD extends Module {
 
         LivingEntity found = null;
 
-        // 1. Атака по цели в пределах 12 блоков
         if (mc.player.getLastHurtMob() instanceof LivingEntity hurt
                 && hurt != mc.player && hurt.isAlive()
                 && mc.player.distanceTo(hurt) <= 12.0f) {
@@ -61,7 +58,6 @@ public class TargetHUD extends Module {
             found = hurt;
         }
 
-        // 2. Наведение прицела в пределах 4.5 блоков
         if (found == null && mc.crosshairPickEntity instanceof LivingEntity looked
                 && looked != mc.player && looked.isAlive()
                 && mc.player.distanceTo(looked) <= 4.5f) {
@@ -75,7 +71,6 @@ public class TargetHUD extends Module {
             }
             target = found;
         } else if (target != null) {
-            // Исчезает через 4 секунды (80 тиков) после удара или выхода из фокуса
             boolean expired = (mc.player.tickCount - lastAttackTick) > 80;
             boolean invalid = !target.isAlive() || target.isRemoved()
                     || mc.player.distanceTo(target) > 15.0f;
@@ -104,10 +99,8 @@ public class TargetHUD extends Module {
             displayHealth = renderTarget.getHealth();
         }
 
-        // 1. Фоновая капсула
         drawBorderedRoundedRect(g, x, y, WIDTH, HEIGHT, 8, CARD_BG, CARD_BORDER);
 
-        // 2. Аватарка / Бейдж цели слева
         int avatarX = x + 8;
         int avatarY = y + 8;
         int avatarSize = 28;
@@ -115,7 +108,6 @@ public class TargetHUD extends Module {
 
         renderTargetAvatar(g, mc, renderTarget, avatarX + 2, avatarY + 2, avatarSize - 4);
 
-        // 3. Имя цели и дистанция
         String name = renderTarget.getName().getString();
         int maxNameLen = 14;
         if (name.length() > maxNameLen) {
@@ -128,7 +120,6 @@ public class TargetHUD extends Module {
         String distStr = String.format(Locale.ROOT, "%.1fm", dist);
         FontHelper.drawText(g, mc.font, distStr, textX + FontHelper.textWidth(mc.font, name) + 6, y + 8, TEXT_MUTED, false);
 
-        // 4. Неоновая плавная полоска здоровья
         float maxHp = Math.max(1.0f, renderTarget.getMaxHealth());
         float curHp = Math.max(0.0f, displayHealth);
         float pct = Math.max(0.0f, Math.min(1.0f, curHp / maxHp));
@@ -144,7 +135,6 @@ public class TargetHUD extends Module {
             drawGradientRoundedBar(g, barX, barY, fillW, barH, 3, COLOR_START, COLOR_END, barW);
         }
 
-        // 5. Круглый индикатор здоровья с точным числом HP внутри (справа)
         int circleCenterX = x + WIDTH - 22;
         int circleCenterY = y + (HEIGHT / 2);
         int circleRadius = 14;
@@ -154,36 +144,12 @@ public class TargetHUD extends Module {
 
     private void renderTargetAvatar(GuiGraphicsExtractor g, Minecraft mc, LivingEntity entity,
                                     int ax, int ay, int size) {
-        if (entity instanceof Player player) {
-            Identifier skin = getPlayerSkin(player);
-            if (skin != null) {
-                try {
-                    // Изменено: PlayerFaceExtractor.extractRenderState
-                    PlayerFaceExtractor.extractRenderState(g, skin, ax, ay, size, true, false, -1);
-                    return;
-                } catch (Throwable ignored) {}
-            }
-        }
-
         if (entity instanceof Player) {
             String init = entity.getName().getString();
             String letter = init.isEmpty() ? "P" : init.substring(0, 1).toUpperCase(Locale.ROOT);
             FontHelper.drawCentered(g, mc.font, letter, ax + size / 2.0f, ay + size / 2.0f - 4, 0xFF38BDF8, false);
         } else {
             drawCrosshairIcon(g, ax + (size - 12) / 2, ay + (size - 12) / 2, 0xFF38BDF8);
-        }
-    }
-
-    private static Identifier getPlayerSkin(Player player) {
-        if (player == null) return null;
-        try {
-            return player.getSkin().body().texturePath();
-        } catch (Throwable t) {
-            try {
-                return Minecraft.getInstance().getSkinManager().getInsecureSkin(player.getGameProfile()).body().texturePath();
-            } catch (Throwable ignored) {
-                return null;
-            }
         }
     }
 
