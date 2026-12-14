@@ -3,14 +3,11 @@ package com.example.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.PlayerFaceExtractor; // Изменено
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
-import net.minecraft.world.entity.player.Player;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -71,10 +68,10 @@ public class ClickGuiScreen extends Screen {
     private static final int COLOR_DOCK_BORDER    = 0x22FFFFFF;
 
     public static final int[] ACCENT_COLORS = {
-            0xFF7B4DFF, // Neon Purple
-            0xFF3B82F6, // Vivid Blue
-            0xFF2DD4BF, // Neon Teal
-            0xFFEC4899  // Hot Pink
+            0xFF7B4DFF,
+            0xFF3B82F6,
+            0xFF2DD4BF,
+            0xFFEC4899
     };
 
     private final Set<Module> expandedModules = new HashSet<>();
@@ -286,22 +283,16 @@ public class ClickGuiScreen extends Screen {
         LayoutSnapshot layout = computeLayout();
         int accent = accentColor();
 
-        // 1. Полупрозрачное затемнение заднего плана
         graphics.fill(0, 0, this.width, this.height, 0x88000000);
-
-        // 2. Отрисовка всех включенных HUD под окном ClickGUI
         HudDragManager.renderAllHudWidgets(graphics, mouseX, mouseY);
 
-        // 3. Основная панель ClickGUI
         Module.drawBorderedRoundedRect(graphics, layout.panelX, layout.panelY, PANEL_WIDTH, PANEL_HEIGHT,
                 PANEL_RADIUS, COLOR_PANEL_BG, COLOR_PANEL_BORDER);
 
-        // 4. Шапка (Header)
         drawHeader(graphics, layout, mouseX, mouseY, accent);
         graphics.fill(layout.panelX + 1, layout.panelY + HEADER_HEIGHT,
                 layout.panelX + PANEL_WIDTH - 1, layout.panelY + HEADER_HEIGHT + 1, COLOR_HEADER_SEP);
 
-        // 5. Scissor для области контента с карточками модулей
         graphics.enableScissor(layout.contentLeft - 2, layout.contentTop - 2,
                 layout.contentRight + 2, layout.contentBottom + 2);
 
@@ -327,12 +318,10 @@ public class ClickGuiScreen extends Screen {
 
         graphics.disableScissor();
 
-        // 6. Подвал (Футер)
         String footer = "LMB - toggle  |  RMB - settings  |  Drag HUDs in Chat";
         FontHelper.drawText(graphics, this.font, footer,
                 layout.panelX + 16, layout.panelY + PANEL_HEIGHT - 15, COLOR_TEXT_DIM, false);
 
-        // 7. Нижняя док-панель (Dock)
         drawDock(graphics, layout, mouseX, mouseY, accent);
     }
 
@@ -341,13 +330,11 @@ public class ClickGuiScreen extends Screen {
         int x = layout.panelX;
         int y = layout.panelY;
 
-        // Слева: стильная буква 'P' в неоновом бейдже (логотип PopaVisuals)
         int logoX = x + 16;
         int logoY = y + 12;
         Module.fillRoundedRect(g, logoX, logoY, 20, 20, 5, accent);
         FontHelper.drawCentered(g, this.font, "P", logoX + 10, logoY + 6, COLOR_TEXT_ACTIVE, false);
 
-        // Вкладки категорий или строка поиска
         if (searchFocused || !searchQuery.isEmpty()) {
             int boxX = x + 44;
             int boxY = y + 10;
@@ -377,22 +364,18 @@ public class ClickGuiScreen extends Screen {
             }
         }
 
-        // Правая часть шапки: Аватар игрока, Поиск, Смена темы
         int rightX = x + PANEL_WIDTH - 16;
 
-        // 1. Аватарка (голова скина) текущего игрока
         int avatarX = rightX - 22;
         int avatarY = y + 11;
         drawPlayerAvatar(g, avatarX, avatarY, 22);
 
-        // 2. Кнопка поиска
         int searchX = rightX - 56;
         int searchY = y + 14;
         boolean searchHover = mouseX >= searchX - 6 && mouseX <= searchX + 22
                 && mouseY >= y + 8 && mouseY <= y + 36;
         drawSearchIcon(g, searchX, searchY, searchFocused || searchHover ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
 
-        // 3. Кнопка смены темы
         int themeX = rightX - 88;
         int themeY = y + 14;
         boolean themeHover = mouseX >= themeX - 6 && mouseX <= themeX + 20
@@ -404,40 +387,12 @@ public class ClickGuiScreen extends Screen {
         Minecraft mc = Minecraft.getInstance();
         Module.fillRoundedRect(g, ax, ay, size, size, 5, 0xFF2A2736);
 
-        boolean renderedHead = false;
-        if (mc.player != null) {
-            Identifier skin = getPlayerSkin(mc.player);
-            if (skin != null) {
-                try {
-                    // Изменено: PlayerFaceExtractor.extractRenderState
-                    PlayerFaceExtractor.extractRenderState(g, skin, ax + 1, ay + 1, size - 2, true, false, -1);
-                    renderedHead = true;
-                } catch (Throwable ignored) {}
-            }
-        }
+        String name = (mc.player != null) ? mc.player.getName().getString() : "P";
+        String letter = name.isEmpty() ? "P" : name.substring(0, 1).toUpperCase(Locale.ROOT);
+        FontHelper.drawCentered(g, this.font, letter, ax + size / 2.0f, ay + size / 2.0f - 4, 0xFFDDD9EA, false);
 
-        if (!renderedHead) {
-            String name = (mc.player != null) ? mc.player.getName().getString() : "P";
-            String letter = name.isEmpty() ? "P" : name.substring(0, 1).toUpperCase(Locale.ROOT);
-            FontHelper.drawCentered(g, this.font, letter, ax + size / 2.0f, ay + size / 2.0f - 4, 0xFFDDD9EA, false);
-        }
-
-        // Зелёный статус онлайна
         g.fill(ax + size - 5, ay + size - 5, ax + size, ay + size, 0xFF2BD67B);
         g.fill(ax + size - 4, ay + size - 4, ax + size - 1, ay + size - 1, 0xFFFFFFFF);
-    }
-
-    private static Identifier getPlayerSkin(Player player) {
-        if (player == null) return null;
-        try {
-            return player.getSkin().body().texturePath();
-        } catch (Throwable t) {
-            try {
-                return Minecraft.getInstance().getSkinManager().getInsecureSkin(player.getGameProfile()).body().texturePath();
-            } catch (Throwable ignored) {
-                return null;
-            }
-        }
     }
 
     private void drawSearchIcon(GuiGraphicsExtractor g, int x, int y, int color) {
