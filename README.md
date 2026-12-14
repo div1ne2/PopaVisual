@@ -1,11 +1,9 @@
-<div align="center">
+# Example Mod
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+## Setup
 
-  <h1>Built with AI Studio</h2>
+For setup instructions, please see the [Fabric Documentation page](https://docs.fabricmc.net/develop/getting-started/creating-a-project#setting-up) related to the IDE that you are using.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## License
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+This template is available under the CC0 license. Feel free to learn from it and incorporate it in your own projects.
