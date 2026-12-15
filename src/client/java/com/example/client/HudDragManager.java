@@ -19,21 +19,20 @@ public final class HudDragManager {
     private static final Path CONFIG_FILE =
             FabricLoader.getInstance().getConfigDir().resolve("popavisuals_hud.properties");
 
-    private static Module draggingModule = null;
-    private static double grabOffsetX = 0;
-    private static double grabOffsetY = 0;
+    private static Module draggedHud = null;
+    private static double dragOffsetX = 0;
+    private static double dragOffsetY = 0;
     private static boolean moved = false;
 
     private HudDragManager() {}
 
     public static boolean isDragging() {
-        return draggingModule != null;
+        return draggedHud != null;
     }
-
-    // ---------- Ввод ----------
 
     public static boolean onMouseClicked(double mouseX, double mouseY, int button) {
         if (button != 0) return false;
+        if (draggedHud != null) onMouseReleased(); // сброс «залипшего» захвата
 
         for (int i = ModuleManager.MODULES.size() - 1; i >= 0; i--) {
             Module m = ModuleManager.MODULES.get(i);
@@ -41,9 +40,9 @@ public final class HudDragManager {
             if (!shouldShow(m)) continue;
 
             if (contains(m, mouseX, mouseY)) {
-                draggingModule = m;
-                grabOffsetX = mouseX - m.getX();
-                grabOffsetY = mouseY - m.getY();
+                draggedHud = m;
+                dragOffsetX = mouseX - m.getX();
+                dragOffsetY = mouseY - m.getY();
                 moved = false;
                 return true;
             }
@@ -52,28 +51,28 @@ public final class HudDragManager {
     }
 
     public static boolean onMouseDragged(double mouseX, double mouseY) {
-        if (draggingModule == null) return false;
+        if (draggedHud == null) return false;
 
         Minecraft mc = Minecraft.getInstance();
         int screenW = mc.getWindow().getGuiScaledWidth();
         int screenH = mc.getWindow().getGuiScaledHeight();
 
-        int nx = (int) Math.round(mouseX - grabOffsetX);
-        int ny = (int) Math.round(mouseY - grabOffsetY);
+        int nx = (int) Math.round(mouseX - dragOffsetX);
+        int ny = (int) Math.round(mouseY - dragOffsetY);
 
-        nx = Math.max(0, Math.min(Math.max(0, screenW - draggingModule.getWidth()), nx));
-        ny = Math.max(0, Math.min(Math.max(0, screenH - draggingModule.getHeight()), ny));
+        nx = Math.max(0, Math.min(Math.max(0, screenW - draggedHud.getWidth()), nx));
+        ny = Math.max(0, Math.min(Math.max(0, screenH - draggedHud.getHeight()), ny));
 
-        if (nx != draggingModule.getX() || ny != draggingModule.getY()) {
-            draggingModule.setPosition(nx, ny);
+        if (nx != draggedHud.getX() || ny != draggedHud.getY()) {
+            draggedHud.setPosition(nx, ny);
             moved = true;
         }
         return true;
     }
 
     public static boolean onMouseReleased() {
-        if (draggingModule == null) return false;
-        draggingModule = null;
+        if (draggedHud == null) return false;
+        draggedHud = null;
         if (moved) {
             save();
             moved = false;
@@ -81,24 +80,22 @@ public final class HudDragManager {
         return true;
     }
 
+    public static void cancel() {
+        onMouseReleased();
+    }
+
     private static boolean contains(Module m, double mx, double my) {
         return mx >= m.getX() - PAD && mx <= m.getX() + m.getWidth() + PAD
                 && my >= m.getY() - PAD && my <= m.getY() + m.getHeight() + PAD;
     }
 
-    // ---------- Рендер ----------
-
     public static void renderAllHudWidgets(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
 
-        // Подстраховка: если событие отпускания не пришло
-        if (draggingModule != null) {
-            if (mc.mouseHandler.isLeftPressed()) {
-                onMouseDragged(mouseX, mouseY);
-            } else {
-                onMouseReleased();
-            }
+        // Виджет следует за курсором каждый кадр, пока захвачен
+        if (draggedHud != null) {
+            onMouseDragged(mouseX, mouseY);
         }
 
         DeltaTracker delta = DeltaTracker.ZERO;
@@ -121,8 +118,8 @@ public final class HudDragManager {
             if (m.getCategory() != Module.Category.HUD) continue;
             if (!shouldShow(m)) continue;
 
-            boolean hovered = m == draggingModule
-                    || (draggingModule == null && contains(m, mouseX, mouseY));
+            boolean hovered = m == draggedHud
+                    || (draggedHud == null && contains(m, mouseX, mouseY));
             int borderColor = hovered ? accentHover : dimBorder;
             int bgColor = hovered ? 0x2213111A : 0x08FFFFFF;
 
@@ -144,13 +141,11 @@ public final class HudDragManager {
         return m.isEnabled();
     }
 
-    // ---------- Сохранение позиций ----------
-
     public static void save() {
         Properties p = new Properties();
         for (Module m : ModuleManager.MODULES) {
             if (m.getCategory() != Module.Category.HUD) continue;
-            String key = m.getClass().getSimpleName();
+            String key = m.getName();
             p.setProperty(key + ".x", Integer.toString(m.getX()));
             p.setProperty(key + ".y", Integer.toString(m.getY()));
         }
@@ -172,9 +167,8 @@ public final class HudDragManager {
         }
         for (Module m : ModuleManager.MODULES) {
             if (m.getCategory() != Module.Category.HUD) continue;
-            String key = m.getClass().getSimpleName();
-            String xs = p.getProperty(key + ".x");
-            String ys = p.getProperty(key + ".y");
+            String xs = p.getProperty(m.getName() + ".x");
+            String ys = p.getProperty(m.getName() + ".y");
             if (xs == null || ys == null) continue;
             try {
                 m.setPosition(Integer.parseInt(xs), Integer.parseInt(ys));
