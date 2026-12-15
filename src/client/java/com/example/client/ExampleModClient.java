@@ -51,7 +51,8 @@ public class ExampleModClient implements ClientModInitializer {
             HudDragManager.onChatOpened();
 
             ScreenMouseEvents.allowMouseClick(screen).register((s, event) -> {
-                if (event.button() == 0 && HudDragManager.onMouseClicked(event.x(), event.y(), 0)) {
+                if (event.button() == InputConstants.MOUSE_BUTTON_LEFT
+                        && HudDragManager.onMouseClicked(event.x(), event.y(), event.button())) {
                     return false;
                 }
                 return true;
@@ -66,8 +67,8 @@ public class ExampleModClient implements ClientModInitializer {
             });
 
             ScreenMouseEvents.allowMouseRelease(screen).register((s, event) -> {
-                if (event.button() == 0 && HudDragManager.isDragging()) {
-                    HudDragManager.onMouseReleased();
+                if (event.button() == InputConstants.MOUSE_BUTTON_LEFT
+                        && HudDragManager.onMouseReleased()) {
                     return false;
                 }
                 return true;
