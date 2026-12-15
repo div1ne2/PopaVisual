@@ -10,6 +10,7 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FontDescription;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -19,8 +20,8 @@ import java.util.Set;
 
 public class ClickGuiScreen extends Screen {
 
-    private static final Identifier INTER_FONT =
-            Identifier.fromNamespaceAndPath("popavisuals", "inter");
+    private static final FontDescription INTER_FONT =
+            new FontDescription.Resource(Identifier.fromNamespaceAndPath("popavisuals", "inter"));
 
     private Component styled(String value) {
         return Component.literal(value).withStyle(s -> s.withFont(INTER_FONT));
@@ -193,7 +194,7 @@ public class ClickGuiScreen extends Screen {
 
     public ClickGuiScreen() {
         super(Component.literal("PopaVisuals")
-                .withStyle(s -> s.withFont(Identifier.fromNamespaceAndPath("popavisuals", "inter"))));
+                .withStyle(s -> s.withFont(INTER_FONT)));
     }
 
     public int accentColor() {
