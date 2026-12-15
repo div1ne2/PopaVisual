@@ -3,7 +3,7 @@ package com.example.client;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.PlayerFaceRenderer;
+import net.minecraft.client.gui.components.PlayerFaceExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.world.entity.LivingEntity;
@@ -235,7 +235,7 @@ public class TargetHUD extends Module {
 
     private void drawAvatar(GuiGraphicsExtractor g, LivingEntity entity, int ax, int ay) {
         if (entity instanceof AbstractClientPlayer player) {
-            PlayerFaceRenderer.draw(g, player.getSkin(), ax + 2, ay + 2, AVATAR_SIZE - 4);
+           PlayerFaceExtractor.extractRenderState(g, player.getSkin(), ax + 2, ay + 2, AVATAR_SIZE - 4);
         } else {
             drawCrosshairIcon(g, ax + (AVATAR_SIZE - 12) / 2, ay + (AVATAR_SIZE - 12) / 2, COLOR_END);
         }
