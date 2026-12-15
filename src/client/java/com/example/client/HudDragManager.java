@@ -1,5 +1,6 @@
 package com.example.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -23,7 +24,6 @@ public final class HudDragManager {
     private static double offsetX = 0;
     private static double offsetY = 0;
     private static boolean moved = false;
-    private static boolean wasLeftDown = false;
 
     private HudDragManager() {}
 
@@ -33,29 +33,7 @@ public final class HudDragManager {
 
     public static void onChatOpened() {
         onMouseReleased();
-        wasLeftDown = true;
     }
-
-    // ---------- Опрос мыши каждый кадр (ChatScreen) ----------
-
-    private static void pollChat(Minecraft mc) {
-        var window = mc.getWindow();
-        boolean leftDown = mc.mouseHandler.isLeftPressed();
-
-        double mouseX = mc.mouseHandler.xpos() * window.getGuiScaledWidth() / (double) window.getScreenWidth();
-        double mouseY = mc.mouseHandler.ypos() * window.getGuiScaledHeight() / (double) window.getScreenHeight();
-
-        if (leftDown && !wasLeftDown && draggingElement == null) {
-            onMouseClicked(mouseX, mouseY, 0);
-        } else if (leftDown && draggingElement != null) {
-            onMouseDragged(mouseX, mouseY);
-        } else if (!leftDown && draggingElement != null) {
-            onMouseReleased();
-        }
-        wasLeftDown = leftDown;
-    }
-
-    // ---------- Ядро ----------
 
     public static boolean isOverHud(double mouseX, double mouseY) {
         for (int i = ModuleManager.MODULES.size() - 1; i >= 0; i--) {
@@ -68,8 +46,8 @@ public final class HudDragManager {
     }
 
     public static boolean onMouseClicked(double mouseX, double mouseY, int button) {
-        if (button != 0) return false;
-        if (draggingElement != null) return true;
+        if (button != InputConstants.MOUSE_BUTTON_LEFT) return false;
+        if (draggingElement != null) onMouseReleased(); // новый клик => прошлый захват устарел
 
         for (int i = ModuleManager.MODULES.size() - 1; i >= 0; i--) {
             Module m = ModuleManager.MODULES.get(i);
@@ -132,10 +110,8 @@ public final class HudDragManager {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
 
-        if (mc.gui.screen() instanceof ChatScreen) {
-            pollChat(mc);
-        } else if (draggingElement != null) {
-            onMouseDragged(mouseX, mouseY);
+        if (draggingElement != null) {
+            onMouseDragged(mouseX, mouseY); // виджет следует за курсором каждый кадр
         }
 
         DeltaTracker delta = DeltaTracker.ZERO;
