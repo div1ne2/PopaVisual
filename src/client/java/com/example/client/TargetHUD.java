@@ -3,10 +3,13 @@ package com.example.client;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 public class TargetHUD extends Module {
@@ -14,8 +17,8 @@ public class TargetHUD extends Module {
     private int x = 160;
     private int y = 120;
 
-    public static final int WIDTH = 180;
-    public static final int HEIGHT = 44;
+    public static final int WIDTH = 150;
+    public static final int HEIGHT = 42;
 
     private static final int CARD_BG     = 0xCC13111A;
     private static final int CARD_BORDER = 0x22FFFFFF;
@@ -26,9 +29,79 @@ public class TargetHUD extends Module {
     private static final int COLOR_START = 0xFF7B4DFF;
     private static final int COLOR_END   = 0xFF38BDF8;
 
+    // Геометрия
+    private static final int AVATAR_SIZE = 28;
+    private static final int TEXT_OFFSET = 40;
+    private static final int RING_R = 12;
+    private static final int RING_T = 3;
+    private static final int RING_CX_OFF = WIDTH - 19;
+    private static final int BAR_W = 72;
+    private static final int TEXT_RIGHT = TEXT_OFFSET + BAR_W + 2;
+
+    // Предрасчёт пикселей кольца (один раз)
+    private static final int[] RING_X;
+    private static final int[] RING_Y;
+    private static final float[] RING_FRAC;
+    private static final int[] RUN_Y;
+    private static final int[] RUN_X0;
+    private static final int[] RUN_X1;
+
+    static {
+        List<int[]> px = new ArrayList<>();
+        List<Float> fr = new ArrayList<>();
+        List<int[]> runs = new ArrayList<>();
+        int rIn = RING_R - RING_T;
+        for (int yy = -RING_R; yy <= RING_R; yy++) {
+            int runStart = Integer.MIN_VALUE;
+            for (int xx = -RING_R; xx <= RING_R + 1; xx++) {
+                boolean in = false;
+                if (xx <= RING_R) {
+                    int d = xx * xx + yy * yy;
+                    in = d <= RING_R * RING_R && d >= rIn * rIn;
+                }
+                if (in) {
+                    double a = Math.atan2(yy, xx) + Math.PI / 2.0;
+                    if (a < 0) a += 2.0 * Math.PI;
+                    px.add(new int[]{xx, yy});
+                    fr.add((float) (a / (2.0 * Math.PI)));
+                    if (runStart == Integer.MIN_VALUE) runStart = xx;
+                } else if (runStart != Integer.MIN_VALUE) {
+                    runs.add(new int[]{yy, runStart, xx});
+                    runStart = Integer.MIN_VALUE;
+                }
+            }
+        }
+        RING_X = new int[px.size()];
+        RING_Y = new int[px.size()];
+        RING_FRAC = new float[px.size()];
+        for (int i = 0; i < px.size(); i++) {
+            RING_X[i] = px.get(i)[0];
+            RING_Y[i] = px.get(i)[1];
+            RING_FRAC[i] = fr.get(i);
+        }
+        RUN_Y = new int[runs.size()];
+        RUN_X0 = new int[runs.size()];
+        RUN_X1 = new int[runs.size()];
+        for (int i = 0; i < runs.size(); i++) {
+            RUN_Y[i] = runs.get(i)[0];
+            RUN_X0[i] = runs.get(i)[1];
+            RUN_X1[i] = runs.get(i)[2];
+        }
+    }
+
     private LivingEntity target;
     private int lastAttackTick = -1000;
     private float displayHealth = 0.0f;
+
+    // Кэш строк
+    private LivingEntity cachedNameFor;
+    private String cachedName = "";
+    private int cachedNameW = 0;
+    private int cachedDistTenths = -1;
+    private String cachedDist = "";
+    private int cachedDistW = 0;
+    private int cachedHpTenths = -1;
+    private String cachedHp = "";
 
     public TargetHUD() {
         super("TargetHUD");
@@ -92,107 +165,100 @@ public class TargetHUD extends Module {
         boolean isPreview = mc.gui.screen() instanceof ClickGuiScreen
                 || mc.gui.screen() instanceof ChatScreen;
 
-        LivingEntity renderTarget = isPreview ? mc.player : target;
-        if (renderTarget == null) return;
+        LivingEntity t = isPreview ? mc.player : target;
+        if (t == null) return;
 
         if (isPreview) {
-            displayHealth = renderTarget.getHealth();
+            displayHealth = t.getHealth();
         }
 
         drawBorderedRoundedRect(g, x, y, WIDTH, HEIGHT, 8, CARD_BG, CARD_BORDER);
 
-        int avatarX = x + 8;
-        int avatarY = y + 8;
-        int avatarSize = 28;
-        fillRoundedRect(g, avatarX, avatarY, avatarSize, avatarSize, 6, AVATAR_BG);
+        // Аватар
+        int ax = x + 7;
+        int ay = y + (HEIGHT - AVATAR_SIZE) / 2;
+        fillRoundedRect(g, ax, ay, AVATAR_SIZE, AVATAR_SIZE, 6, AVATAR_BG);
+        drawAvatar(g, t, ax, ay);
 
-        renderTargetAvatar(g, mc, renderTarget, avatarX + 2, avatarY + 2, avatarSize - 4);
-
-        String name = renderTarget.getName().getString();
-        int maxNameLen = 14;
-        if (name.length() > maxNameLen) {
-            name = name.substring(0, maxNameLen - 1) + "..";
+        // Имя (кэш)
+        if (cachedNameFor != t) {
+            cachedNameFor = t;
+            String name = t.getName().getString();
+            if (name.length() > 10) name = name.substring(0, 9) + "..";
+            cachedName = name;
+            cachedNameW = FontHelper.textWidth(mc.font, name);
+            cachedDistTenths = -1;
         }
-        int textX = x + 42;
-        FontHelper.drawText(g, mc.font, name, textX, y + 8, TEXT_WHITE, false);
+        int textX = x + TEXT_OFFSET;
+        FontHelper.drawText(g, mc.font, cachedName, textX, y + 9, TEXT_WHITE, false);
 
-        float dist = renderTarget == mc.player ? 0.0f : mc.player.distanceTo(renderTarget);
-        String distStr = String.format(Locale.ROOT, "%.1fm", dist);
-        FontHelper.drawText(g, mc.font, distStr, textX + FontHelper.textWidth(mc.font, name) + 6, y + 8, TEXT_MUTED, false);
+        // Дистанция (кэш по 0.1м)
+        float dist = t == mc.player ? 0.0f : mc.player.distanceTo(t);
+        int tenths = (int) (dist * 10.0f);
+        if (tenths != cachedDistTenths) {
+            cachedDistTenths = tenths;
+            cachedDist = String.format(Locale.ROOT, "%.1fm", tenths / 10.0f);
+            cachedDistW = FontHelper.textWidth(mc.font, cachedDist);
+        }
+        if (cachedNameW + 4 + cachedDistW <= TEXT_RIGHT - TEXT_OFFSET) {
+            FontHelper.drawText(g, mc.font, cachedDist, textX + cachedNameW + 4, y + 9, TEXT_MUTED, false);
+        }
 
-        float maxHp = Math.max(1.0f, renderTarget.getMaxHealth());
+        float maxHp = Math.max(1.0f, t.getMaxHealth());
         float curHp = Math.max(0.0f, displayHealth);
         float pct = Math.max(0.0f, Math.min(1.0f, curHp / maxHp));
 
-        int barX = textX;
-        int barY = y + 24;
-        int barW = 86;
+        // Полоска здоровья
+        int barY = y + 25;
         int barH = 6;
-
-        fillRoundedRect(g, barX, barY, barW, barH, 3, BAR_TRACK);
-        int fillW = Math.max(0, (int) (barW * pct));
+        fillRoundedRect(g, textX, barY, BAR_W, barH, 3, BAR_TRACK);
+        int fillW = (int) (BAR_W * pct);
         if (fillW > 0) {
-            drawGradientRoundedBar(g, barX, barY, fillW, barH, 3, COLOR_START, COLOR_END, barW);
+            drawGradientRoundedBar(g, textX, barY, fillW, barH, 3, COLOR_START, COLOR_END, BAR_W);
         }
 
-        int circleCenterX = x + WIDTH - 22;
-        int circleCenterY = y + (HEIGHT / 2);
-        int circleRadius = 14;
+        // Круговой индикатор
+        int cx = x + RING_CX_OFF;
+        int cy = y + HEIGHT / 2;
+        drawRingRuns(g, cx, cy, BAR_TRACK);
+        drawProgressRing(g, cx, cy, pct, lerpColor(COLOR_START, COLOR_END, pct));
 
-        drawCircularHealthGauge(g, mc, circleCenterX, circleCenterY, circleRadius, curHp, maxHp, pct);
+        int hpTenths = (int) (curHp * 10.0f);
+        if (hpTenths != cachedHpTenths) {
+            cachedHpTenths = hpTenths;
+            cachedHp = curHp >= 99.5f ? "99+"
+                    : (hpTenths % 10 == 0 ? Integer.toString(hpTenths / 10)
+                    : String.format(Locale.ROOT, "%.1f", hpTenths / 10.0f));
+        }
+        FontHelper.drawCentered(g, mc.font, cachedHp, cx, cy - 4, TEXT_WHITE, false);
     }
 
-    private void renderTargetAvatar(GuiGraphicsExtractor g, Minecraft mc, LivingEntity entity,
-                                    int ax, int ay, int size) {
-        if (entity instanceof Player) {
-            String init = entity.getName().getString();
-            String letter = init.isEmpty() ? "P" : init.substring(0, 1).toUpperCase(Locale.ROOT);
-            FontHelper.drawCentered(g, mc.font, letter, ax + size / 2.0f, ay + size / 2.0f - 4, 0xFF38BDF8, false);
+    private void drawAvatar(GuiGraphicsExtractor g, LivingEntity entity, int ax, int ay) {
+        if (entity instanceof AbstractClientPlayer player) {
+            PlayerFaceRenderer.draw(g, player.getSkin(), ax + 2, ay + 2, AVATAR_SIZE - 4);
         } else {
-            drawCrosshairIcon(g, ax + (size - 12) / 2, ay + (size - 12) / 2, 0xFF38BDF8);
+            drawCrosshairIcon(g, ax + (AVATAR_SIZE - 12) / 2, ay + (AVATAR_SIZE - 12) / 2, COLOR_END);
         }
     }
 
-    private void drawCircularHealthGauge(GuiGraphicsExtractor g, Minecraft mc,
-                                         int cx, int cy, int radius,
-                                         float hp, float maxHp, float pct) {
-        drawRing(g, cx, cy, radius, 3, BAR_TRACK);
-
-        int gaugeColor = lerpColor(COLOR_START, COLOR_END, pct);
-        drawProgressRing(g, cx, cy, radius, 3, pct, gaugeColor);
-
-        String hpText = hp >= 99.5f ? "99+" : (hp % 1.0f == 0.0f ? String.format(Locale.ROOT, "%.0f", hp) : String.format(Locale.ROOT, "%.1f", hp));
-        FontHelper.drawCentered(g, mc.font, hpText, cx, cy - 4, TEXT_WHITE, false);
-    }
-
-    private void drawRing(GuiGraphicsExtractor g, int cx, int cy, int r, int thickness, int color) {
-        int rIn = r - thickness;
-        for (int y = -r; y <= r; y++) {
-            for (int x = -r; x <= r; x++) {
-                int distSq = x * x + y * y;
-                if (distSq <= r * r && distSq >= rIn * rIn) {
-                    g.fill(cx + x, cy + y, cx + x + 1, cy + y + 1, color);
-                }
-            }
+    private void drawRingRuns(GuiGraphicsExtractor g, int cx, int cy, int color) {
+        for (int i = 0; i < RUN_Y.length; i++) {
+            int yy = cy + RUN_Y[i];
+            g.fill(cx + RUN_X0[i], yy, cx + RUN_X1[i], yy + 1, color);
         }
     }
 
-    private void drawProgressRing(GuiGraphicsExtractor g, int cx, int cy, int r, int thickness, float percent, int color) {
-        if (percent <= 0.001f) return;
-        int rIn = r - thickness;
-        double maxAngle = percent * 2.0 * Math.PI;
-
-        for (int y = -r; y <= r; y++) {
-            for (int x = -r; x <= r; x++) {
-                int distSq = x * x + y * y;
-                if (distSq <= r * r && distSq >= rIn * rIn) {
-                    double angle = Math.atan2(y, x) + (Math.PI / 2.0);
-                    if (angle < 0) angle += 2.0 * Math.PI;
-
-                    if (angle <= maxAngle) {
-                        g.fill(cx + x, cy + y, cx + x + 1, cy + y + 1, color);
-                    }
-                }
+    private void drawProgressRing(GuiGraphicsExtractor g, int cx, int cy, float pct, int color) {
+        if (pct <= 0.001f) return;
+        if (pct >= 0.999f) {
+            drawRingRuns(g, cx, cy, color);
+            return;
+        }
+        for (int i = 0; i < RING_FRAC.length; i++) {
+            if (RING_FRAC[i] <= pct) {
+                int px = cx + RING_X[i];
+                int py = cy + RING_Y[i];
+                g.fill(px, py, px + 1, py + 1, color);
             }
         }
     }
@@ -204,7 +270,7 @@ public class TargetHUD extends Module {
         int r = Math.min(radius, Math.min(h / 2, fixedW / 2));
 
         for (int i = 0; i < fixedW; i++) {
-            float t = fixedW <= 1 ? 0.0f : (float) i / (fixedW - 1);
+            float t = maxW <= 1 ? 0.0f : (float) i / (maxW - 1);
             int color = lerpColor(colorStart, colorEnd, t);
 
             int inset = 0;
