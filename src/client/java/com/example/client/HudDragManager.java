@@ -5,7 +5,6 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
-import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -32,18 +31,16 @@ public final class HudDragManager {
         return draggingElement != null;
     }
 
-    // ---------- Вызывается при открытии чата ----------
-
     public static void onChatOpened() {
         onMouseReleased();
-        wasLeftDown = true; // нужен новый клик, а не зажатая с прошлого экрана кнопка
+        wasLeftDown = true;
     }
 
-    // ---------- Прямой опрос мыши (ChatScreen) ----------
+    // ---------- Опрос мыши каждый кадр (ChatScreen) ----------
 
     private static void pollChat(Minecraft mc) {
         var window = mc.getWindow();
-        boolean leftDown = GLFW.glfwGetMouseButton(window.handle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+        boolean leftDown = mc.mouseHandler.isLeftPressed();
 
         double mouseX = mc.mouseHandler.xpos() * window.getGuiScaledWidth() / (double) window.getScreenWidth();
         double mouseY = mc.mouseHandler.ypos() * window.getGuiScaledHeight() / (double) window.getScreenHeight();
@@ -72,7 +69,7 @@ public final class HudDragManager {
 
     public static boolean onMouseClicked(double mouseX, double mouseY, int button) {
         if (button != 0) return false;
-        if (draggingElement != null) onMouseReleased();
+        if (draggingElement != null) return true;
 
         for (int i = ModuleManager.MODULES.size() - 1; i >= 0; i--) {
             Module m = ModuleManager.MODULES.get(i);
