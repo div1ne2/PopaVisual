@@ -27,18 +27,29 @@ public class ActiveModulesHUD extends Module {
 
     private int lastHeight = HEADER_H;
 
+    private final List<Module> active = new ArrayList<>();
+    private long lastMask = -1;
+    private int badgeW = -1;
+
     public ActiveModulesHUD() {
         super("ActiveModulesHUD");
         setEnabled(true);
     }
 
-    private List<Module> getActiveModules() {
-        List<Module> list = new ArrayList<>();
+    private void refreshActive() {
+        long mask = ModuleManager.MODULES.size();
+        int i = 0;
         for (Module m : ModuleManager.MODULES) {
-            if (m == this) continue;
-            if (m.isEnabled()) list.add(m);
+            if (m != this && m.isEnabled()) mask |= 1L << (i + 8);
+            i++;
         }
-        return list;
+        if (mask == lastMask) return;
+        lastMask = mask;
+        active.clear();
+        for (Module m : ModuleManager.MODULES) {
+            if (m != this && m.isEnabled()) active.add(m);
+        }
+        lastHeight = HEADER_H + Math.max(1, active.size()) * ROW_H + 6;
     }
 
     @Override
@@ -46,14 +57,11 @@ public class ActiveModulesHUD extends Module {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.gui.hud.isHidden()) return;
 
-        List<Module> active = getActiveModules();
-        int rows = Math.max(1, active.size());
-        int totalH = HEADER_H + rows * ROW_H + 6;
-        this.lastHeight = totalH;
+        refreshActive();
+        if (badgeW < 0) badgeW = FontHelper.textWidth(mc.font, "On") + 8;
 
-        drawBorderedRoundedRect(g, x, y, WIDTH, totalH, 7, CARD_BG, CARD_BORDER);
+        drawBorderedRoundedRect(g, x, y, WIDTH, lastHeight, 7, CARD_BG, CARD_BORDER);
 
-        // Заголовок
         FontHelper.drawText(g, mc.font, "Active modules", x + 8, y + 7, TEXT_HEADER, false);
         drawIconShard(g, x + WIDTH - 20, y + 5, ICON_CYAN);
         g.fill(x + 6, y + HEADER_H - 1, x + WIDTH - 6, y + HEADER_H, HEADER_SEP);
@@ -64,17 +72,14 @@ public class ActiveModulesHUD extends Module {
             return;
         }
 
-        for (Module m : active) {
-            // Маркер модуля
+        int bx = x + WIDTH - badgeW - 8;
+        for (int i = 0, n = active.size(); i < n; i++) {
+            Module m = active.get(i);
             g.fill(x + 8, ry + 4, x + 12, ry + 8, ICON_CYAN);
             FontHelper.drawText(g, mc.font, m.getName(), x + 18, ry + 2, TEXT_WHITE, false);
 
-            // Бейдж On
-            String on = "On";
-            int bw = FontHelper.textWidth(mc.font, on) + 8;
-            int bx = x + WIDTH - bw - 8;
-            fillRoundedRect(g, bx, ry, bw, 12, 3, BADGE_BG);
-            FontHelper.drawCentered(g, mc.font, on, bx + bw / 2.0f, ry + 2, BADGE_TEXT, false);
+            fillRoundedRect(g, bx, ry, badgeW, 12, 3, BADGE_BG);
+            FontHelper.drawCentered(g, mc.font, "On", bx + badgeW / 2.0f, ry + 2, BADGE_TEXT, false);
 
             ry += ROW_H;
         }
