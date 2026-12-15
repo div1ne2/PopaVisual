@@ -51,8 +51,9 @@ public class ExampleModClient implements ClientModInitializer {
             HudDragManager.onChatOpened();
 
             ScreenMouseEvents.allowMouseClick(screen).register((s, event) -> {
-                if (event.button() == InputConstants.MOUSE_BUTTON_LEFT
-                        && HudDragManager.onMouseClicked(event.x(), event.y(), event.button())) {
+                int b = event.button();
+                if ((b == InputConstants.MOUSE_BUTTON_LEFT || b == InputConstants.MOUSE_BUTTON_MIDDLE)
+                        && HudDragManager.onMouseClicked(event.x(), event.y(), b)) {
                     return false;
                 }
                 return true;
@@ -74,6 +75,9 @@ public class ExampleModClient implements ClientModInitializer {
                 return true;
             });
 
+            ScreenMouseEvents.allowMouseScroll(screen).register((s, mouseX, mouseY, horizontalAmount, verticalAmount) ->
+                    !HudDragManager.onMouseScrolled(mouseX, mouseY, verticalAmount));
+
             ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, tickDelta) ->
                     HudDragManager.renderAllHudWidgets(graphics, mouseX, mouseY));
 
@@ -90,7 +94,7 @@ public class ExampleModClient implements ClientModInitializer {
                     }
                     for (Module m : ModuleManager.MODULES) {
                         if (m.isEnabled() && m.getCategory() == Module.Category.HUD) {
-                            m.onRenderHud(graphics, deltaTracker);
+                            HudDragManager.renderScaled(graphics, m, deltaTracker);
                         }
                     }
                 }
