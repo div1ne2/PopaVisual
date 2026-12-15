@@ -34,8 +34,8 @@ public class ExampleModClient implements ClientModInitializer {
         ));
 
         ModuleManager.init();
+        HudDragManager.load();
 
-        // 1. Открытие ClickGUI по RSHIFT и тики модулей
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (openGuiKey.consumeClick()) {
                 if (client.gui.screen() == null) {
@@ -45,12 +45,12 @@ public class ExampleModClient implements ClientModInitializer {
             ModuleManager.onTick();
         });
 
-        // 2. Интерактивное перетаскивание HUD-виджетов при открытом чате (ChatScreen)
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
             if (!(screen instanceof ChatScreen)) return;
 
             ScreenMouseEvents.allowMouseClick(screen).register((s, event) -> {
-                if (event.button() == 0 && HudDragManager.onMouseClicked(event.x(), event.y(), event.button())) {
+                if (event.button() == 0
+                        && HudDragManager.onMouseClicked(event.x(), event.y(), event.button())) {
                     return false;
                 }
                 return true;
@@ -72,27 +72,17 @@ public class ExampleModClient implements ClientModInitializer {
                 return true;
             });
 
-            // Отрисовка всех HUD с подсветкой и подсказками в чате
-            ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, tickDelta) -> {
-                if (HudDragManager.isDragging()) {
-                    if (client.mouseHandler.isLeftPressed()) {
-                        HudDragManager.onMouseDragged(mouseX, mouseY);
-                    } else {
-                        HudDragManager.onMouseReleased();
-                    }
-                }
-                HudDragManager.renderAllHudWidgets(graphics, mouseX, mouseY);
-            });
+            ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, tickDelta) ->
+                    HudDragManager.renderAllHudWidgets(graphics, mouseX, mouseY));
         });
 
-        // 3. Стандартный рендер всех включенных HUD поверх обычного интерфейса игры
         HudElementRegistry.attachElementAfter(
                 VanillaHudElements.HOTBAR,
                 Identifier.fromNamespaceAndPath(MOD_ID, "hud"),
                 (graphics, deltaTracker) -> {
                     if (MC.gui.screen() instanceof ClickGuiScreen
                             || MC.gui.screen() instanceof ChatScreen) {
-                        return; // В ClickGUI и ChatScreen рендер выполняется с выделением и интерактивностью
+                        return;
                     }
                     for (Module m : ModuleManager.MODULES) {
                         if (m.isEnabled() && m.getCategory() == Module.Category.HUD) {
