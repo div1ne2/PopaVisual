@@ -23,48 +23,55 @@ import java.util.Set;
 public class ClickGuiScreen extends Screen {
 
     private static final int PANEL_WIDTH = 540;
-    private static final int PANEL_HEIGHT = 340;
+    private static final int PANEL_HEIGHT = 380;
     private static final int PANEL_RADIUS = 12;
-    private static final int HEADER_HEIGHT = 42;
+    private static final int HEADER_HEIGHT = 60;
 
-    private static final int CONTENT_PADDING_X = 16;
-    private static final int CONTENT_PADDING_TOP = 8;
-    private static final int CONTENT_PADDING_BOTTOM = 24;
+    private static final int CONTENT_PADDING_X = 18;
+    private static final int CONTENT_PADDING_TOP = 10;
+    private static final int CONTENT_PADDING_BOTTOM = 16;
     private static final int COLUMN_GAP = 12;
 
-    private static final int CARD_HEIGHT = 30;
-    private static final int CARD_GAP = 6;
+    private static final int CARD_HEIGHT = 38;
+    private static final int CARD_GAP = 8;
     private static final int CARD_RADIUS = 8;
 
     private static final int TAB_HEIGHT = 22;
     private static final int SLIDER_ROW_HEIGHT = 26;
     private static final int VIEWMODEL_SLIDER_COUNT = 7;
 
-    private static final int DOCK_BUTTON_SIZE = 28;
-    private static final int DOCK_GAP = 4;
-    private static final int DOCK_PADDING = 5;
-    private static final int DOCK_WIDTH = DOCK_BUTTON_SIZE * 4 + DOCK_GAP * 3 + DOCK_PADDING * 2;
-    private static final int DOCK_HEIGHT = DOCK_BUTTON_SIZE + DOCK_PADDING * 2;
-    private static final int DOCK_RADIUS = 12;
+    private static final int DOCK_BUTTON_SIZE = 24;
+    private static final int DOCK_GAP = 9;
+    private static final int DOCK_PAD_X = 10;
+    private static final int DOCK_PAD_Y = 4;
+    private static final int DOCK_WIDTH = DOCK_BUTTON_SIZE * 4 + DOCK_GAP * 3 + DOCK_PAD_X * 2;
+    private static final int DOCK_HEIGHT = DOCK_BUTTON_SIZE + DOCK_PAD_Y * 2;
+    private static final int DOCK_RADIUS = 8;
+    private static final int DOCK_OVERLAP = 17;
 
-    private static final int COLOR_PANEL_BG       = 0xF2121018;
-    private static final int COLOR_CARD_ACTIVE    = 0xFF1B1826;
+    private static final int COLOR_PANEL_BG       = 0xF2121117;
+    private static final int COLOR_SEPARATOR      = 0x14FFFFFF;
+    private static final int COLOR_CARD_ACTIVE    = 0xFF1D1A29;
+    private static final int COLOR_CARD_BORDER    = 0x1AFFFFFF;
+    private static final int COLOR_CARD_BORDER_HV = 0x33FFFFFF;
     private static final int COLOR_SETTINGS_BG    = 0xFF171420;
-    private static final int COLOR_SEARCH_BG      = 0xFF1B1826;
+    private static final int COLOR_SEARCH_BG      = 0xFF1D1A29;
 
     private static final int COLOR_TEXT_ACTIVE    = 0xFFFFFFFF;
-    private static final int COLOR_TEXT_DISABLED  = 0xFF6B677A;
-    private static final int COLOR_TEXT_HOVER     = 0xFF9A96AC;
-    private static final int COLOR_TEXT_MUTED     = 0xFF6B677A;
-    private static final int COLOR_TEXT_DIM       = 0xFF4F4B60;
+    private static final int COLOR_TEXT_MUTED     = 0xFF6E6B7B;
+    private static final int COLOR_TEXT_HOVER     = 0xFF9A97AA;
+    private static final int COLOR_TEXT_DIM       = 0xFF4F4B5E;
+    private static final int COLOR_DOTS_ON        = 0xFFB8B4C8;
 
-    private static final int COLOR_TOGGLE_OFF_BG  = 0xFF2A2736;
-    private static final int COLOR_TOGGLE_OFF_DOT = 0xFF55516A;
+    private static final int COLOR_TOGGLE_OFF_BG  = 0xFF23212C;
+    private static final int COLOR_TOGGLE_OFF_DOT = 0xFF5A5768;
 
     private static final int COLOR_SLIDER_TRACK   = 0xFF2A2736;
     private static final int COLOR_TAB_ACTIVE     = 0xFF2A2736;
-    private static final int COLOR_DOCK_BG        = 0xFF181522;
-    private static final int COLOR_DOCK_SELECTED  = 0xFF262236;
+
+    private static final int COLOR_DOCK_BG        = 0xFF1A1824;
+    private static final int COLOR_DOCK_BORDER    = 0x18FFFFFF;
+    private static final int COLOR_SUN            = 0xFFE68A3E;
 
     public static final int[] ACCENT_COLORS = {
             0xFF7B4DFF,
@@ -206,6 +213,14 @@ public class ClickGuiScreen extends Screen {
 
     // ---------- Layout ----------
 
+    private int dockX() {
+        return (this.width - DOCK_WIDTH) / 2;
+    }
+
+    private int dockY(int panelY) {
+        return panelY + PANEL_HEIGHT - DOCK_OVERLAP;
+    }
+
     private LayoutSnapshot computeLayout() {
         int panelX = (this.width - PANEL_WIDTH) / 2;
         int panelY = (this.height - PANEL_HEIGHT) / 2 - 10;
@@ -333,6 +348,8 @@ public class ClickGuiScreen extends Screen {
                 PANEL_RADIUS, COLOR_PANEL_BG);
 
         drawHeader(graphics, layout, mouseX, mouseY, accent);
+        graphics.fill(layout.panelX + 1, layout.panelY + HEADER_HEIGHT,
+                layout.panelX + PANEL_WIDTH - 1, layout.panelY + HEADER_HEIGHT + 1, COLOR_SEPARATOR);
 
         graphics.enableScissor(layout.contentLeft - 2, layout.contentTop - 2,
                 layout.contentRight + 2, layout.contentBottom + 2);
@@ -348,7 +365,7 @@ public class ClickGuiScreen extends Screen {
             for (CardLayout card : layout.cards) {
                 if (!card.expanded) continue;
                 if (card.module instanceof ViewModel vm) {
-                    drawViewModelContainerOnce(graphics, card, vm, accent);
+                    drawViewModelContainerOnce(graphics, card, vm);
                 } else {
                     drawEmptySettings(graphics, card);
                 }
@@ -360,15 +377,12 @@ public class ClickGuiScreen extends Screen {
 
         graphics.disableScissor();
 
-        text(graphics, "LMB toggle   |   RMB settings   |   Chat: drag / wheel to resize HUD",
-                layout.panelX + 18, layout.panelY + PANEL_HEIGHT - 17, COLOR_TEXT_DIM);
-
         drawDock(graphics, layout, mouseX, mouseY, accent);
     }
 
     private boolean iconHover(int mouseX, int mouseY, int iconX, int panelY) {
         return mouseX >= iconX - 7 && mouseX <= iconX + 19
-                && mouseY >= panelY + 6 && mouseY <= panelY + HEADER_HEIGHT - 6;
+                && mouseY >= panelY + 8 && mouseY <= panelY + HEADER_HEIGHT - 8;
     }
 
     private void drawHeader(GuiGraphicsExtractor g, LayoutSnapshot layout,
@@ -376,42 +390,43 @@ public class ClickGuiScreen extends Screen {
         int x = layout.panelX;
         int y = layout.panelY;
 
-        drawPulseIcon(g, x + 16, y + 15, accent);
+        drawPulseIcon(g, x + 22, y + 24, accent);
 
         if (searchFocused || !searchQuery.isEmpty()) {
-            int boxX = x + 46;
-            int boxY = y + 9;
-            Module.fillRoundedRect(g, boxX, boxY, 200, 24, 7, COLOR_SEARCH_BG);
+            int boxX = x + 54;
+            int boxY = y + 18;
+            Module.fillRoundedRect(g, boxX, boxY, 220, 24, 7, COLOR_SEARCH_BG);
             int color = searchQuery.isEmpty() ? COLOR_TEXT_MUTED : COLOR_TEXT_ACTIVE;
             text(g, searchDisplayText(), boxX + 10, boxY + 8, color);
         } else {
-            int tabX = x + 48;
+            int tabX = x + 56;
             int textY = y + (HEADER_HEIGHT - 8) / 2;
             for (Module.Category cat : Module.Category.values()) {
                 String label = cat.getDisplayName();
                 int w = tw(label);
                 boolean active = cat == activeCategory;
                 boolean hovered = mouseX >= tabX - 4 && mouseX <= tabX + w + 4
-                        && mouseY >= y + 6 && mouseY <= y + HEADER_HEIGHT - 6;
+                        && mouseY >= y + 8 && mouseY <= y + HEADER_HEIGHT - 8;
                 int color = active ? COLOR_TEXT_ACTIVE : (hovered ? COLOR_TEXT_HOVER : COLOR_TEXT_MUTED);
                 text(g, label, tabX, textY, color);
                 tabX += w + 22;
             }
         }
 
-        int rightX = x + PANEL_WIDTH - 16;
-        int iconY = y + 15;
+        int rightX = x + PANEL_WIDTH - 22;
+        int iconY = y + 24;
 
-        int themeX = rightX - 98;
-        int searchX = rightX - 72;
-        int settingsX = rightX - 46;
+        int themeX = rightX - 120;
+        int searchX = rightX - 92;
+        int settingsX = rightX - 64;
 
-        drawThemeIcon(g, themeX, iconY, iconHover(mouseX, mouseY, themeX, y) ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
+        drawSunIcon(g, themeX, iconY, iconHover(mouseX, mouseY, themeX, y) ? 0xFFFFA85C : COLOR_SUN);
         drawSearchIcon(g, searchX, iconY,
                 (searchFocused || iconHover(mouseX, mouseY, searchX, y)) ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
-        drawSettingsIcon(g, settingsX, iconY, iconHover(mouseX, mouseY, settingsX, y) ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
+        drawGearIcon(g, settingsX, iconY,
+                iconHover(mouseX, mouseY, settingsX, y) ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
 
-        drawPlayerHead(g, rightX - 20, y + 11, 20);
+        drawPlayerHead(g, rightX - 26, y + 19, 22);
     }
 
     private void drawPlayerHead(GuiGraphicsExtractor g, int ax, int ay, int size) {
@@ -423,7 +438,7 @@ public class ClickGuiScreen extends Screen {
         }
     }
 
-    // ---------- Иконки (тонкие, 1px) ----------
+    // ---------- Иконки ----------
 
     private static void ring(GuiGraphicsExtractor g, int cx, int cy, int r, int color) {
         for (int y = -r; y <= r; y++) {
@@ -450,6 +465,23 @@ public class ClickGuiScreen extends Screen {
         g.fill(x + 13, y + 6, x + 18, y + 8,  color);
     }
 
+    private void drawSunIcon(GuiGraphicsExtractor g, int x, int y, int color) {
+        int cx = x + 6;
+        int cy = y + 6;
+        for (int yy = -2; yy <= 2; yy++) {
+            int w = (int) Math.round(Math.sqrt(6.5 - yy * yy));
+            g.fill(cx - w, cy + yy, cx + w + 1, cy + yy + 1, color);
+        }
+        g.fill(cx, cy - 6, cx + 1, cy - 4, color);
+        g.fill(cx, cy + 4, cx + 1, cy + 6, color);
+        g.fill(cx - 6, cy, cx - 4, cy + 1, color);
+        g.fill(cx + 4, cy, cx + 6, cy + 1, color);
+        g.fill(cx - 4, cy - 4, cx - 3, cy - 3, color);
+        g.fill(cx + 3, cy - 4, cx + 4, cy - 3, color);
+        g.fill(cx - 4, cy + 3, cx - 3, cy + 4, color);
+        g.fill(cx + 3, cy + 3, cx + 4, cy + 4, color);
+    }
+
     private void drawThemeIcon(GuiGraphicsExtractor g, int x, int y, int color) {
         int cx = x + 6;
         int cy = y + 6;
@@ -467,13 +499,15 @@ public class ClickGuiScreen extends Screen {
         }
     }
 
-    private void drawSettingsIcon(GuiGraphicsExtractor g, int x, int y, int color) {
-        g.fill(x, y + 2,  x + 12, y + 3,  color);
-        g.fill(x + 7, y + 1, x + 10, y + 4, color);
-        g.fill(x, y + 6,  x + 12, y + 7,  color);
-        g.fill(x + 2, y + 5, x + 5, y + 8,  color);
-        g.fill(x, y + 10, x + 12, y + 11, color);
-        g.fill(x + 6, y + 9, x + 9, y + 12, color);
+    private void drawGearIcon(GuiGraphicsExtractor g, int x, int y, int color) {
+        int cx = x + 6;
+        int cy = y + 6;
+        ring(g, cx, cy, 4, color);
+        g.fill(cx - 1, cy - 6, cx + 1, cy - 4, color);
+        g.fill(cx - 1, cy + 4, cx + 1, cy + 6, color);
+        g.fill(cx - 6, cy - 1, cx - 4, cy + 1, color);
+        g.fill(cx + 4, cy - 1, cx + 6, cy + 1, color);
+        g.fill(cx - 1, cy - 1, cx + 1, cy + 1, color);
     }
 
     // ---------- Карточки модулей ----------
@@ -491,20 +525,22 @@ public class ClickGuiScreen extends Screen {
         boolean enabled = m.isEnabled();
 
         if (enabled || card.expanded) {
-            Module.fillRoundedRect(g, x, y, w, h, CARD_RADIUS, COLOR_CARD_ACTIVE);
+            Module.drawBorderedRoundedRect(g, x, y, w, h, CARD_RADIUS, COLOR_CARD_ACTIVE,
+                    hovered ? COLOR_CARD_BORDER_HV : COLOR_CARD_BORDER);
         }
 
-        int textColor = enabled ? COLOR_TEXT_ACTIVE : (hovered ? COLOR_TEXT_HOVER : COLOR_TEXT_DISABLED);
-        text(g, m.getName(), x + 12, y + (h - 8) / 2.0f, textColor);
+        int textColor = enabled ? COLOR_TEXT_ACTIVE : (hovered ? COLOR_TEXT_HOVER : COLOR_TEXT_MUTED);
+        text(g, m.getName(), x + 16, y + (h - 8) / 2.0f, textColor);
 
         int dotsX = x + w - 62;
         boolean dotsHover = mouseX >= dotsX - 4 && mouseX <= dotsX + 18
                 && mouseY >= y + 4 && mouseY <= y + h - 4;
-        text(g, "...", dotsX, y + (h - 8) / 2.0f, dotsHover ? COLOR_TEXT_ACTIVE : COLOR_TEXT_DIM);
+        int dotsColor = dotsHover ? COLOR_TEXT_ACTIVE : (enabled ? COLOR_DOTS_ON : COLOR_TEXT_MUTED);
+        text(g, "...", dotsX, y + (h - 8) / 2.0f, dotsColor);
 
         int toggleW = 26;
         int toggleH = 14;
-        int toggleX = x + w - toggleW - 12;
+        int toggleX = x + w - toggleW - 14;
         int toggleY = y + (h - toggleH) / 2;
 
         if (enabled) {
@@ -525,8 +561,7 @@ public class ClickGuiScreen extends Screen {
         textC(g, "No settings", dx + dw / 2.0f, dy + (dh - 8) / 2.0f, COLOR_TEXT_DIM);
     }
 
-    private void drawViewModelContainerOnce(GuiGraphicsExtractor g, CardLayout parentCard,
-                                            ViewModel vm, int accent) {
+    private void drawViewModelContainerOnce(GuiGraphicsExtractor g, CardLayout parentCard, ViewModel vm) {
         int dropdownX = parentCard.x + 4;
         int dropdownY = parentCard.y + parentCard.height;
         int dropdownW = parentCard.width - 8;
@@ -584,15 +619,16 @@ public class ClickGuiScreen extends Screen {
 
     private void drawDock(GuiGraphicsExtractor g, LayoutSnapshot layout,
                           int mouseX, int mouseY, int accent) {
-        int dockX = (this.width - DOCK_WIDTH) / 2;
-        int dockY = layout.panelY + PANEL_HEIGHT + 10;
+        int dockX = dockX();
+        int dockY = dockY(layout.panelY);
 
-        Module.fillRoundedRect(g, dockX, dockY, DOCK_WIDTH, DOCK_HEIGHT, DOCK_RADIUS, COLOR_DOCK_BG);
+        Module.drawBorderedRoundedRect(g, dockX, dockY, DOCK_WIDTH, DOCK_HEIGHT, DOCK_RADIUS,
+                COLOR_DOCK_BG, COLOR_DOCK_BORDER);
 
         Module.Category[] cats = Module.Category.values();
         for (int i = 0; i < 4; i++) {
-            int bx = dockX + DOCK_PADDING + i * (DOCK_BUTTON_SIZE + DOCK_GAP);
-            int by = dockY + DOCK_PADDING;
+            int bx = dockX + DOCK_PAD_X + i * (DOCK_BUTTON_SIZE + DOCK_GAP);
+            int by = dockY + DOCK_PAD_Y;
 
             boolean hovered = mouseX >= bx && mouseX <= bx + DOCK_BUTTON_SIZE
                     && mouseY >= by && mouseY <= by + DOCK_BUTTON_SIZE;
@@ -600,33 +636,37 @@ public class ClickGuiScreen extends Screen {
             if (i < 3) {
                 boolean selected = cats[i] == activeCategory && searchQuery.isEmpty();
                 if (selected) {
-                    Module.fillRoundedRect(g, bx, by, DOCK_BUTTON_SIZE, DOCK_BUTTON_SIZE, 8, COLOR_DOCK_SELECTED);
+                    Module.fillRoundedRect(g, bx, by, DOCK_BUTTON_SIZE, DOCK_BUTTON_SIZE, 6, accent);
                 }
-                int iconColor = selected ? COLOR_TEXT_ACTIVE : (hovered ? COLOR_TEXT_HOVER : COLOR_TEXT_MUTED);
-                drawDockCategoryIcon(g, bx + 6, by + 6, i, iconColor);
+                int iconColor = selected ? 0xFFFFFFFF : (hovered ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
+                drawDockCategoryIcon(g, bx + 5, by + 5, i, iconColor);
             } else {
-                if (hovered) {
-                    Module.fillRoundedRect(g, bx, by, DOCK_BUTTON_SIZE, DOCK_BUTTON_SIZE, 8, COLOR_DOCK_SELECTED);
-                }
-                drawThemeIcon(g, bx + 8, by + 8, accent);
+                drawThemeIcon(g, bx + 6, by + 6, hovered ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
             }
         }
     }
 
     private void drawDockCategoryIcon(GuiGraphicsExtractor g, int x, int y, int index, int color) {
         if (index == 0) {
-            g.fill(x, y + 2, x + 16, y + 4, color);
-            g.fill(x + 4, y, x + 8, y + 6, color);
-            g.fill(x, y + 10, x + 16, y + 12, color);
-            g.fill(x + 10, y + 8, x + 14, y + 14, color);
+            g.fill(x, y + 3, x + 14, y + 5, color);
+            g.fill(x + 3, y + 1, x + 6, y + 7, color);
+            g.fill(x, y + 9, x + 14, y + 11, color);
+            g.fill(x + 8, y + 7, x + 11, y + 13, color);
         } else if (index == 1) {
-            g.fill(x, y + 1, x + 6, y + 15, color);
-            g.fill(x + 10, y + 1, x + 16, y + 15, color);
+            g.fill(x, y + 1, x + 14, y + 2, color);
+            g.fill(x, y + 12, x + 14, y + 13, color);
+            g.fill(x, y + 1, x + 1, y + 13, color);
+            g.fill(x + 13, y + 1, x + 14, y + 13, color);
+            g.fill(x + 4, y + 1, x + 5, y + 13, color);
+            g.fill(x + 9, y + 1, x + 10, y + 13, color);
         } else {
-            g.fill(x, y, x + 7, y + 7, color);
-            g.fill(x + 9, y, x + 16, y + 7, color);
-            g.fill(x, y + 9, x + 7, y + 16, color);
-            g.fill(x + 9, y + 9, x + 16, y + 16, color);
+            g.fill(x, y + 2, x + 14, y + 3, color);
+            g.fill(x, y + 12, x + 14, y + 13, color);
+            g.fill(x, y + 2, x + 1, y + 13, color);
+            g.fill(x + 13, y + 2, x + 14, y + 13, color);
+            g.fill(x, y + 5, x + 14, y + 6, color);
+            g.fill(x + 3, y, x + 4, y + 4, color);
+            g.fill(x + 10, y, x + 11, y + 4, color);
         }
     }
 
@@ -667,18 +707,42 @@ public class ClickGuiScreen extends Screen {
         int mouseX = (int) event.x();
         int mouseY = (int) event.y();
         int button = event.button();
+        boolean left = button == InputConstants.MOUSE_BUTTON_LEFT;
 
         int panelX = layout.panelX;
         int panelY = layout.panelY;
-        int dockX = (this.width - DOCK_WIDTH) / 2;
-        int dockY = panelY + PANEL_HEIGHT + 10;
+        int dockX = dockX();
+        int dockY = dockY(panelY);
 
         boolean insidePanel = mouseX >= panelX && mouseX <= panelX + PANEL_WIDTH
                 && mouseY >= panelY && mouseY <= panelY + PANEL_HEIGHT;
         boolean insideDock = mouseX >= dockX && mouseX <= dockX + DOCK_WIDTH
                 && mouseY >= dockY && mouseY <= dockY + DOCK_HEIGHT;
 
-        if (!insidePanel && !insideDock) {
+        if (insideDock) {
+            searchFocused = false;
+            if (left) {
+                Module.Category[] cats = Module.Category.values();
+                for (int i = 0; i < 4; i++) {
+                    int bx = dockX + DOCK_PAD_X + i * (DOCK_BUTTON_SIZE + DOCK_GAP);
+                    int by = dockY + DOCK_PAD_Y;
+                    if (mouseX >= bx && mouseX <= bx + DOCK_BUTTON_SIZE
+                            && mouseY >= by && mouseY <= by + DOCK_BUTTON_SIZE) {
+                        if (i < 3) {
+                            activeCategory = cats[i];
+                            searchQuery = "";
+                            scrollY = 0;
+                        } else {
+                            themeIndex = (themeIndex + 1) % ACCENT_COLORS.length;
+                        }
+                        return true;
+                    }
+                }
+            }
+            return true;
+        }
+
+        if (!insidePanel) {
             if (HudDragManager.onMouseClicked(event.x(), event.y(), event.button())) {
                 return true;
             }
@@ -686,34 +750,11 @@ public class ClickGuiScreen extends Screen {
             return super.mouseClicked(event, doubleClick);
         }
 
-        if (insideDock && button == InputConstants.MOUSE_BUTTON_LEFT) {
-            searchFocused = false;
-            Module.Category[] cats = Module.Category.values();
-            for (int i = 0; i < 4; i++) {
-                int bx = dockX + DOCK_PADDING + i * (DOCK_BUTTON_SIZE + DOCK_GAP);
-                int by = dockY + DOCK_PADDING;
-                if (mouseX >= bx && mouseX <= bx + DOCK_BUTTON_SIZE
-                        && mouseY >= by && mouseY <= by + DOCK_BUTTON_SIZE) {
-                    if (i < 3) {
-                        activeCategory = cats[i];
-                        searchQuery = "";
-                        scrollY = 0;
-                    } else {
-                        themeIndex = (themeIndex + 1) % ACCENT_COLORS.length;
-                    }
-                    return true;
-                }
-            }
-            return true;
-        }
-
-        if (mouseY >= panelY && mouseY <= panelY + HEADER_HEIGHT
-                && mouseX >= panelX && mouseX <= panelX + PANEL_WIDTH) {
-            int rightX = panelX + PANEL_WIDTH - 16;
-            int themeX = rightX - 98;
-            int searchX = rightX - 72;
-            int settingsX = rightX - 46;
-            boolean left = button == InputConstants.MOUSE_BUTTON_LEFT;
+        if (mouseY >= panelY && mouseY <= panelY + HEADER_HEIGHT) {
+            int rightX = panelX + PANEL_WIDTH - 22;
+            int themeX = rightX - 120;
+            int searchX = rightX - 92;
+            int settingsX = rightX - 64;
 
             if (left && iconHover(mouseX, mouseY, searchX, panelY)) {
                 searchFocused = true;
@@ -722,8 +763,8 @@ public class ClickGuiScreen extends Screen {
 
             boolean clickedSearchBox = left
                     && (searchFocused || !searchQuery.isEmpty())
-                    && mouseX >= panelX + 46 && mouseX <= panelX + 246
-                    && mouseY >= panelY + 6 && mouseY <= panelY + 38;
+                    && mouseX >= panelX + 54 && mouseX <= panelX + 274
+                    && mouseY >= panelY + 12 && mouseY <= panelY + 48;
             if (clickedSearchBox) {
                 searchFocused = true;
                 return true;
@@ -740,7 +781,7 @@ public class ClickGuiScreen extends Screen {
             }
 
             if (left && !searchFocused && searchQuery.isEmpty()) {
-                int tabX = panelX + 48;
+                int tabX = panelX + 56;
                 for (Module.Category cat : Module.Category.values()) {
                     int w = tw(cat.getDisplayName());
                     if (mouseX >= tabX - 4 && mouseX <= tabX + w + 4) {
@@ -776,7 +817,7 @@ public class ClickGuiScreen extends Screen {
                 int tabTotalW = dropdownW - 20;
                 int halfW = tabTotalW / 2;
 
-                if (button == InputConstants.MOUSE_BUTTON_LEFT
+                if (left
                         && mouseX >= tabX && mouseX <= tabX + tabTotalW
                         && mouseY >= tabY && mouseY <= tabY + TAB_HEIGHT) {
                     offHandTab = mouseX >= tabX + halfW;
@@ -786,7 +827,7 @@ public class ClickGuiScreen extends Screen {
         }
 
         for (SliderRowLayout sl : layout.sliders) {
-            if (button == InputConstants.MOUSE_BUTTON_LEFT
+            if (left
                     && mouseX >= sl.sliderX && mouseX <= sl.sliderX + sl.sliderWidth
                     && mouseY >= sl.barY - 6 && mouseY <= sl.barY + sl.barHeight + 6) {
                 draggingSlider = new DraggingSlider(sl.module, sl.offHand, sl.index, sl.sliderX, sl.sliderWidth);
@@ -808,7 +849,7 @@ public class ClickGuiScreen extends Screen {
                     return true;
                 }
 
-                if (button == InputConstants.MOUSE_BUTTON_LEFT) {
+                if (left) {
                     int dotsX = card.x + card.width - 66;
                     if (mouseX >= dotsX && mouseX <= dotsX + 22) {
                         if (!expandedModules.remove(m)) {
