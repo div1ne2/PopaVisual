@@ -1,7 +1,8 @@
 package com.example.client;
 
+import com.mojang.blaze3d.platform.GlStateManager;
+import org.lwjgl.opengl.GL11;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.textures.FilterMode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -227,9 +228,12 @@ public final class SmoothIconRenderer {
         }
 
         DynamicTexture texture = new DynamicTexture(() -> id.toString(), image);
-        texture.getTexture().setTextureFilter(FilterMode.LINEAR, FilterMode.LINEAR, false);
         texture.upload();
         Minecraft.getInstance().getTextureManager().register(id, texture);
+        GlStateManager._bindTexture(texture.getId());
+        GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+        GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+
         return id;
     }
 
