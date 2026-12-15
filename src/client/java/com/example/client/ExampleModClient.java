@@ -50,11 +50,29 @@ public class ExampleModClient implements ClientModInitializer {
 
             HudDragManager.onChatOpened();
 
-            // Чат не должен реагировать на клик по HUD (логика драга — опрос в renderAllHudWidgets)
-            ScreenMouseEvents.allowMouseClick(screen).register((s, event) ->
-                    !(event.button() == 0 && HudDragManager.isOverHud(event.x(), event.y())));
+            ScreenMouseEvents.allowMouseClick(screen).register((s, event) -> {
+                if (event.button() == 0 && HudDragManager.onMouseClicked(event.x(), event.y(), 0)) {
+                    return false;
+                }
+                return true;
+            });
 
-            // Перетаскивание + рамки: опрос GLFW каждый кадр
+            ScreenMouseEvents.allowMouseDrag(screen).register((s, event, dragX, dragY) -> {
+                if (HudDragManager.isDragging()) {
+                    HudDragManager.onMouseDragged(event.x(), event.y());
+                    return false;
+                }
+                return true;
+            });
+
+            ScreenMouseEvents.allowMouseRelease(screen).register((s, event) -> {
+                if (event.button() == 0 && HudDragManager.isDragging()) {
+                    HudDragManager.onMouseReleased();
+                    return false;
+                }
+                return true;
+            });
+
             ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, tickDelta) ->
                     HudDragManager.renderAllHudWidgets(graphics, mouseX, mouseY));
 
