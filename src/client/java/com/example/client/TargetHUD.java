@@ -10,7 +10,6 @@ import net.minecraft.world.entity.LivingEntity;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 public class TargetHUD extends Module {
 
@@ -29,45 +28,38 @@ public class TargetHUD extends Module {
     private static final int COLOR_START = 0xFF7B4DFF;
     private static final int COLOR_END   = 0xFF38BDF8;
 
-    // Геометрия
     private static final int AVATAR_SIZE = 28;
     private static final int TEXT_OFFSET = 40;
     private static final int RING_R = 12;
     private static final int RING_T = 3;
     private static final int RING_CX_OFF = WIDTH - 19;
     private static final int BAR_W = 72;
+    private static final int BAR_H = 6;
+    private static final int BAR_R = 3;
     private static final int TEXT_RIGHT = TEXT_OFFSET + BAR_W + 2;
 
-    // Предрасчёт пикселей кольца (один раз)
+    private static final int STEPS = 60;
+
     private static final int[] RING_X;
     private static final int[] RING_Y;
     private static final float[] RING_FRAC;
-    private static final int[] RUN_Y;
-    private static final int[] RUN_X0;
-    private static final int[] RUN_X1;
+    private static final int[][][] RING_CACHE = new int[STEPS + 1][][];
+
+    private static final int[] GRAD = new int[BAR_W];
+    private static final int[] EDGE = new int[BAR_R];
 
     static {
         List<int[]> px = new ArrayList<>();
         List<Float> fr = new ArrayList<>();
-        List<int[]> runs = new ArrayList<>();
         int rIn = RING_R - RING_T;
         for (int yy = -RING_R; yy <= RING_R; yy++) {
-            int runStart = Integer.MIN_VALUE;
-            for (int xx = -RING_R; xx <= RING_R + 1; xx++) {
-                boolean in = false;
-                if (xx <= RING_R) {
-                    int d = xx * xx + yy * yy;
-                    in = d <= RING_R * RING_R && d >= rIn * rIn;
-                }
-                if (in) {
+            for (int xx = -RING_R; xx <= RING_R; xx++) {
+                int d = xx * xx + yy * yy;
+                if (d <= RING_R * RING_R && d >= rIn * rIn) {
                     double a = Math.atan2(yy, xx) + Math.PI / 2.0;
                     if (a < 0) a += 2.0 * Math.PI;
                     px.add(new int[]{xx, yy});
                     fr.add((float) (a / (2.0 * Math.PI)));
-                    if (runStart == Integer.MIN_VALUE) runStart = xx;
-                } else if (runStart != Integer.MIN_VALUE) {
-                    runs.add(new int[]{yy, runStart, xx});
-                    runStart = Integer.MIN_VALUE;
                 }
             }
         }
@@ -79,21 +71,68 @@ public class TargetHUD extends Module {
             RING_Y[i] = px.get(i)[1];
             RING_FRAC[i] = fr.get(i);
         }
-        RUN_Y = new int[runs.size()];
-        RUN_X0 = new int[runs.size()];
-        RUN_X1 = new int[runs.size()];
-        for (int i = 0; i < runs.size(); i++) {
-            RUN_Y[i] = runs.get(i)[0];
-            RUN_X0[i] = runs.get(i)[1];
-            RUN_X1[i] = runs.get(i)[2];
+
+        for (int i = 0; i < BAR_W; i++) {
+            GRAD[i] = lerpColor(COLOR_START, COLOR_END, i / (float) (BAR_W - 1));
         }
+        for (int i = 0; i < BAR_R; i++) {
+            double dy = BAR_R - 0.5 - i;
+            EDGE[i] = (int) Math.round(BAR_R - Math.sqrt(Math.max(0.0, BAR_R * BAR_R - dy * dy)));
+        }
+    }
+
+    private static int[][] ringRects(int step) {
+        int[][] c = RING_CACHE[step];
+        if (c == null) {
+            c = buildRingRects(step);
+            RING_CACHE[step] = c;
+        }
+        return c;
+    }
+
+    private static int[][] buildRingRects(int step) {
+        float thr = step / (float) STEPS;
+        int n = RING_R * 2 + 1;
+        boolean[][] grid = new boolean[n][n];
+        for (int i = 0; i < RING_FRAC.length; i++) {
+            if (RING_FRAC[i] <= thr) grid[RING_Y[i] + RING_R][RING_X[i] + RING_R] = true;
+        }
+        List<int[]> all = new ArrayList<>();
+        List<int[]> prev = new ArrayList<>();
+        for (int row = 0; row < n; row++) {
+            List<int[]> cur = new ArrayList<>();
+            int col = 0;
+            while (col < n) {
+                if (!grid[row][col]) { col++; continue; }
+                int s = col;
+                while (col < n && grid[row][col]) col++;
+                int[] merged = null;
+                for (int[] p : prev) {
+                    if (p[0] == s && p[1] == col) { merged = p; break; }
+                }
+                if (merged != null) {
+                    merged[3] = row;
+                    cur.add(merged);
+                } else {
+                    int[] rc = {s, col, row, row};
+                    all.add(rc);
+                    cur.add(rc);
+                }
+            }
+            prev = cur;
+        }
+        int[][] out = new int[all.size()][];
+        for (int i = 0; i < out.length; i++) {
+            int[] a = all.get(i);
+            out[i] = new int[]{a[0] - RING_R, a[2] - RING_R, a[1] - RING_R, a[3] + 1 - RING_R};
+        }
+        return out;
     }
 
     private LivingEntity target;
     private int lastAttackTick = -1000;
     private float displayHealth = 0.0f;
 
-    // Кэш строк
     private LivingEntity cachedNameFor;
     private String cachedName = "";
     private int cachedNameW = 0;
@@ -174,13 +213,11 @@ public class TargetHUD extends Module {
 
         drawBorderedRoundedRect(g, x, y, WIDTH, HEIGHT, 8, CARD_BG, CARD_BORDER);
 
-        // Аватар
         int ax = x + 7;
         int ay = y + (HEIGHT - AVATAR_SIZE) / 2;
         fillRoundedRect(g, ax, ay, AVATAR_SIZE, AVATAR_SIZE, 6, AVATAR_BG);
         drawAvatar(g, t, ax, ay);
 
-        // Имя (кэш)
         if (cachedNameFor != t) {
             cachedNameFor = t;
             String name = t.getName().getString();
@@ -192,12 +229,11 @@ public class TargetHUD extends Module {
         int textX = x + TEXT_OFFSET;
         FontHelper.drawText(g, mc.font, cachedName, textX, y + 9, TEXT_WHITE, false);
 
-        // Дистанция (кэш по 0.1м)
         float dist = t == mc.player ? 0.0f : mc.player.distanceTo(t);
         int tenths = (int) (dist * 10.0f);
         if (tenths != cachedDistTenths) {
             cachedDistTenths = tenths;
-            cachedDist = String.format(Locale.ROOT, "%.1fm", tenths / 10.0f);
+            cachedDist = (tenths / 10) + "." + (tenths % 10) + "m";
             cachedDistW = FontHelper.textWidth(mc.font, cachedDist);
         }
         if (cachedNameW + 4 + cachedDistW <= TEXT_RIGHT - TEXT_OFFSET) {
@@ -208,80 +244,58 @@ public class TargetHUD extends Module {
         float curHp = Math.max(0.0f, displayHealth);
         float pct = Math.max(0.0f, Math.min(1.0f, curHp / maxHp));
 
-        // Полоска здоровья
         int barY = y + 25;
-        int barH = 6;
-        fillRoundedRect(g, textX, barY, BAR_W, barH, 3, BAR_TRACK);
+        fillRoundedRect(g, textX, barY, BAR_W, BAR_H, BAR_R, BAR_TRACK);
         int fillW = (int) (BAR_W * pct);
         if (fillW > 0) {
-            drawGradientRoundedBar(g, textX, barY, fillW, barH, 3, COLOR_START, COLOR_END, BAR_W);
+            drawGradientBar(g, textX, barY, fillW);
         }
 
-        // Круговой индикатор
         int cx = x + RING_CX_OFF;
         int cy = y + HEIGHT / 2;
-        drawRingRuns(g, cx, cy, BAR_TRACK);
-        drawProgressRing(g, cx, cy, pct, lerpColor(COLOR_START, COLOR_END, pct));
+        drawRects(g, cx, cy, ringRects(STEPS), BAR_TRACK);
+        int step = Math.round(pct * STEPS);
+        if (step > 0) {
+            drawRects(g, cx, cy, ringRects(step), lerpColor(COLOR_START, COLOR_END, pct));
+        }
 
         int hpTenths = (int) (curHp * 10.0f);
         if (hpTenths != cachedHpTenths) {
             cachedHpTenths = hpTenths;
-            cachedHp = curHp >= 99.5f ? "99+"
-                    : (hpTenths % 10 == 0 ? Integer.toString(hpTenths / 10)
-                    : String.format(Locale.ROOT, "%.1f", hpTenths / 10.0f));
+            if (curHp >= 99.5f) cachedHp = "99+";
+            else if (hpTenths % 10 == 0) cachedHp = Integer.toString(hpTenths / 10);
+            else cachedHp = (hpTenths / 10) + "." + (hpTenths % 10);
         }
         FontHelper.drawCentered(g, mc.font, cachedHp, cx, cy - 4, TEXT_WHITE, false);
     }
 
     private void drawAvatar(GuiGraphicsExtractor g, LivingEntity entity, int ax, int ay) {
         if (entity instanceof AbstractClientPlayer player) {
-           PlayerFaceExtractor.extractRenderState(g, player.getSkin(), ax + 2, ay + 2, AVATAR_SIZE - 4);
+            PlayerFaceExtractor.extractRenderState(g, player.getSkin(), ax + 2, ay + 2, AVATAR_SIZE - 4);
         } else {
             drawCrosshairIcon(g, ax + (AVATAR_SIZE - 12) / 2, ay + (AVATAR_SIZE - 12) / 2, COLOR_END);
         }
     }
 
-    private void drawRingRuns(GuiGraphicsExtractor g, int cx, int cy, int color) {
-        for (int i = 0; i < RUN_Y.length; i++) {
-            int yy = cy + RUN_Y[i];
-            g.fill(cx + RUN_X0[i], yy, cx + RUN_X1[i], yy + 1, color);
+    private static void drawRects(GuiGraphicsExtractor g, int cx, int cy, int[][] rects, int color) {
+        for (int[] r : rects) {
+            g.fill(cx + r[0], cy + r[1], cx + r[2], cy + r[3], color);
         }
     }
 
-    private void drawProgressRing(GuiGraphicsExtractor g, int cx, int cy, float pct, int color) {
-        if (pct <= 0.001f) return;
-        if (pct >= 0.999f) {
-            drawRingRuns(g, cx, cy, color);
-            return;
-        }
-        for (int i = 0; i < RING_FRAC.length; i++) {
-            if (RING_FRAC[i] <= pct) {
-                int px = cx + RING_X[i];
-                int py = cy + RING_Y[i];
-                g.fill(px, py, px + 1, py + 1, color);
+    private void drawGradientBar(GuiGraphicsExtractor g, int bx, int by, int w) {
+        int i = 0;
+        while (i < w) {
+            int fromEnd = w - 1 - i;
+            if (i < BAR_R || fromEnd < BAR_R) {
+                int in = i < BAR_R ? EDGE[i] : EDGE[fromEnd];
+                g.fill(bx + i, by + in, bx + i + 1, by + BAR_H - in, GRAD[i]);
+                i++;
+            } else {
+                int end = Math.min(i + 4, w - BAR_R);
+                g.fill(bx + i, by, bx + end, by + BAR_H, GRAD[Math.min(BAR_W - 1, (i + end) / 2)]);
+                i = end;
             }
-        }
-    }
-
-    private void drawGradientRoundedBar(GuiGraphicsExtractor g, int x, int y, int w, int h,
-                                        int radius, int colorStart, int colorEnd, int maxW) {
-        if (w <= 0) return;
-        int fixedW = Math.min(w, maxW);
-        int r = Math.min(radius, Math.min(h / 2, fixedW / 2));
-
-        for (int i = 0; i < fixedW; i++) {
-            float t = maxW <= 1 ? 0.0f : (float) i / (maxW - 1);
-            int color = lerpColor(colorStart, colorEnd, t);
-
-            int inset = 0;
-            if (i < r) {
-                double dy = r - 0.5 - i;
-                inset = (int) Math.round(r - Math.sqrt(Math.max(0.0, r * r - dy * dy)));
-            } else if (i >= fixedW - r) {
-                double dy = r - 0.5 - (fixedW - 1 - i);
-                inset = (int) Math.round(r - Math.sqrt(Math.max(0.0, r * r - dy * dy)));
-            }
-            g.fill(x + i, y + inset, x + i + 1, y + h - inset, color);
         }
     }
 
