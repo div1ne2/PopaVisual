@@ -9,6 +9,7 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FontDescription;
 import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
@@ -72,9 +73,8 @@ public class ClickGuiScreen extends Screen {
             0xFFEC4899
     };
 
-    // Если 26.3 требует FontDescription вместо Identifier в Style.withFont:
-    // new FontDescription.Resource(INTER_ID)
-    private static final Identifier INTER_ID = Identifier.fromNamespaceAndPath("popavisuals", "inter");
+    private static final FontDescription INTER_FONT =
+            new FontDescription.Resource(Identifier.fromNamespaceAndPath("popavisuals", "inter"));
     private final Map<String, Component> textCache = new HashMap<>();
 
     private final Set<Module> expandedModules = new HashSet<>();
@@ -184,7 +184,7 @@ public class ClickGuiScreen extends Screen {
         Component c = textCache.get(s);
         if (c == null) {
             if (textCache.size() > 512) textCache.clear();
-            c = Component.literal(s).withStyle(st -> st.withFont(INTER_ID));
+            c = Component.literal(s).withStyle(st -> st.withFont(INTER_FONT));
             textCache.put(s, c);
         }
         return c;
