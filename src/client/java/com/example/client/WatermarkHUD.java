@@ -23,9 +23,60 @@ public class WatermarkHUD extends Module {
     private static final int ICON_YELLOW    = 0xFFFFC857;
     private static final int SEP_COLOR      = 0x18FFFFFF;
 
+    private static final String TPS = "20 tick/s";
+
+    // Кэш
+    private long nextSlowRefresh = 0;
+    private String nick = "";
+    private String server = "";
+    private int fpsVal = -1;
+    private int pingVal = -1;
+    private String fps = "";
+    private String pingStr = "";
+    private int nickW, serverW, fpsW, pingW, tpsW;
+    private int w1 = 100, w2 = 100;
+
     public WatermarkHUD() {
         super("WatermarkHUD");
         setEnabled(true);
+    }
+
+    private void refresh(Minecraft mc) {
+        boolean dirty = false;
+
+        long now = System.currentTimeMillis();
+        if (now >= nextSlowRefresh) {
+            nextSlowRefresh = now + 500;
+            String n = mc.getUser().getName();
+            String s = getServerLabel(mc);
+            int p = getPingValue(mc);
+            if (!n.equals(nick)) { nick = n; dirty = true; }
+            if (!s.equals(server)) { server = s; dirty = true; }
+            if (p != pingVal) { pingVal = p; pingStr = p + " ms"; dirty = true; }
+        }
+
+        int f = mc.getFps();
+        if (f != fpsVal) {
+            fpsVal = f;
+            fps = f + " fps";
+            dirty = true;
+        }
+
+        if (dirty || tpsW == 0) {
+            nickW = FontHelper.textWidth(mc.font, nick);
+            serverW = FontHelper.textWidth(mc.font, server);
+            fpsW = FontHelper.textWidth(mc.font, fps);
+            pingW = FontHelper.textWidth(mc.font, pingStr);
+            tpsW = FontHelper.textWidth(mc.font, TPS);
+
+            w1 = 26 + nickW + 8
+                    + 12 + fpsW + 8
+                    + 1 + 8
+                    + 12 + pingW + 8;
+            w2 = 16 + serverW + 8 + 16 + tpsW + 8;
+            lastWidth = w1 + 6 + w2;
+            lastHeight = 22;
+        }
     }
 
     @Override
@@ -33,58 +84,33 @@ public class WatermarkHUD extends Module {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.gui.hud.isHidden()) return;
 
-        String nick = mc.getUser().getName();
-        String fps = mc.getFps() + " fps";
-        int pingVal = getPingValue(mc);
-        String pingStr = pingVal + " ms";
-        String server = getServerLabel(mc);
-        String tps = "20 tick/s";
+        refresh(mc);
 
-        // Расчёт ширины первой капсулы (Инфо об игроке, FPS, Ping)
-        int w1 = 26; // Бейдж 'P'
-        w1 += FontHelper.textWidth(mc.font, nick) + 8;
-        w1 += 12 + FontHelper.textWidth(mc.font, fps) + 8;
-        w1 += 1 + 8; // Сепаратор
-        w1 += 12 + FontHelper.textWidth(mc.font, pingStr) + 8;
-
-        // Расчёт ширины второй капсулы (Сервер, TPS)
-        int w2 = 16 + FontHelper.textWidth(mc.font, server) + 8
-                + 16 + FontHelper.textWidth(mc.font, tps) + 8;
         int h = 22;
         int gap = 6;
 
-        this.lastWidth = w1 + gap + w2;
-        this.lastHeight = h;
-
-        // Первая капсула
         drawBorderedRoundedRect(g, x, y, w1, h, 6, CAPSULE_BG, CAPSULE_BORDER);
 
         int curX = x + 3;
-        // Бейдж 'P' с неоновым акцентом
         fillRoundedRect(g, curX, y + 3, 16, 16, 4, BADGE_PURPLE);
         FontHelper.drawCentered(g, mc.font, "P", curX + 8, y + 7, TEXT_WHITE, false);
         curX += 20;
 
-        // Никнейм
         FontHelper.drawText(g, mc.font, nick, curX, y + 7, TEXT_WHITE, false);
-        curX += FontHelper.textWidth(mc.font, nick) + 8;
+        curX += nickW + 8;
 
-        // Иконка молнии + FPS
         drawIconBolt(g, curX, y + 5, ICON_YELLOW);
         curX += 12;
         FontHelper.drawText(g, mc.font, fps, curX, y + 7, TEXT_WHITE, false);
-        curX += FontHelper.textWidth(mc.font, fps) + 8;
+        curX += fpsW + 8;
 
-        // Разделитель
         g.fill(curX, y + 5, curX + 1, y + h - 5, SEP_COLOR);
         curX += 7;
 
-        // Столбики сигнала + Ping
         drawSignalBars(g, curX, y + 6, pingVal, ICON_CYAN);
         curX += 12;
         FontHelper.drawText(g, mc.font, pingStr, curX, y + 7, TEXT_MUTED, false);
 
-        // Вторая капсула (Сервер и TPS)
         int x2 = x + w1 + gap;
         drawBorderedRoundedRect(g, x2, y, w2, h, 6, CAPSULE_BG, CAPSULE_BORDER);
 
@@ -92,11 +118,11 @@ public class WatermarkHUD extends Module {
         drawIconPearl(g, c2, y + 5, ICON_CYAN);
         c2 += 16;
         FontHelper.drawText(g, mc.font, server, c2, y + 7, TEXT_WHITE, false);
-        c2 += FontHelper.textWidth(mc.font, server) + 8;
+        c2 += serverW + 8;
 
         drawIconClock(g, c2, y + 5, ICON_CYAN);
         c2 += 16;
-        FontHelper.drawText(g, mc.font, tps, c2, y + 7, TEXT_MUTED, false);
+        FontHelper.drawText(g, mc.font, TPS, c2, y + 7, TEXT_MUTED, false);
     }
 
     private int getPingValue(Minecraft mc) {
