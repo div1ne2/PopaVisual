@@ -5,12 +5,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.components.PlayerFaceExtractor;
-import net.minecraft.resources.Identifier;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.FontDescription;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -20,26 +18,19 @@ import java.util.Set;
 
 public class ClickGuiScreen extends Screen {
 
-    private static final FontDescription INTER_FONT =
-            new FontDescription.Resource(Identifier.fromNamespaceAndPath("popavisuals", "inter"));
-
-    private Component styled(String value) {
-        return Component.literal(value).withStyle(s -> s.withFont(INTER_FONT));
-    }
-
     private void drawText(GuiGraphicsExtractor g, String value, float x, float y, int color, boolean shadow) {
         if (value == null || value.isEmpty()) return;
-        g.text(this.font, styled(value), (int) Math.round(x), (int) Math.round(y), color, shadow);
+        g.text(this.font, Component.literal(value), (int) Math.round(x), (int) Math.round(y), color, shadow);
     }
 
     private void drawCentered(GuiGraphicsExtractor g, String value, float centerX, float y, int color, boolean shadow) {
         if (value == null || value.isEmpty()) return;
-        int w = this.font.width(styled(value));
+        int w = this.font.width(Component.literal(value));
         drawText(g, value, centerX - w / 2.0f, y, color, shadow);
     }
 
     private int textWidth(String value) {
-        return value == null || value.isEmpty() ? 0 : this.font.width(styled(value));
+        return value == null || value.isEmpty() ? 0 : this.font.width(Component.literal(value));
     }
 
     private static final int PANEL_WIDTH = 540;
@@ -193,8 +184,7 @@ public class ClickGuiScreen extends Screen {
     }
 
     public ClickGuiScreen() {
-        super(Component.literal("PopaVisuals")
-                .withStyle(s -> s.withFont(INTER_FONT)));
+        super(Component.literal("PopaVisuals"));
     }
 
     public int accentColor() {
