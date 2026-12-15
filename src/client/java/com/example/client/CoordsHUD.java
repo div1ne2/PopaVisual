@@ -19,6 +19,11 @@ public class CoordsHUD extends Module {
     private static final int TEXT_HEADER = 0xFFD0D4E2;
     private static final int ICON_CYAN   = 0xFF38BDF8;
 
+    private int lastBX = Integer.MIN_VALUE;
+    private int lastBY = Integer.MIN_VALUE;
+    private int lastBZ = Integer.MIN_VALUE;
+    private String coords = "";
+
     public CoordsHUD() {
         super("CoordsHUD");
         setEnabled(true);
@@ -36,15 +41,20 @@ public class CoordsHUD extends Module {
 
         drawBorderedRoundedRect(g, x, y, WIDTH, HEIGHT, 7, CARD_BG, CARD_BORDER);
 
-        // Верхняя строка: иконка компаса + заголовок "Position"
         drawIconCompass(g, x + 7, y + 5, ICON_CYAN);
         FontHelper.drawText(g, mc.font, "Position", x + 22, y + 7, TEXT_HEADER, false);
 
-        // Разделитель
         g.fill(x + 6, y + 19, x + WIDTH - 6, y + 20, 0x18FFFFFF);
 
-        // Нижняя строка: ровные координаты X / Y / Z
-        String coords = mc.player.getBlockX() + " / " + mc.player.getBlockY() + " / " + mc.player.getBlockZ();
+        int bx = mc.player.getBlockX();
+        int by = mc.player.getBlockY();
+        int bz = mc.player.getBlockZ();
+        if (bx != lastBX || by != lastBY || bz != lastBZ) {
+            lastBX = bx;
+            lastBY = by;
+            lastBZ = bz;
+            coords = bx + " / " + by + " / " + bz;
+        }
         FontHelper.drawText(g, mc.font, coords, x + 10, y + 24, TEXT_WHITE, false);
     }
 
