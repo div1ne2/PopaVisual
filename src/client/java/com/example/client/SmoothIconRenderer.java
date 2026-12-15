@@ -1,6 +1,9 @@
 package com.example.client;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.AddressMode;
+import com.mojang.blaze3d.textures.FilterMode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -10,6 +13,7 @@ import net.minecraft.resources.Identifier;
 import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 
 public final class SmoothIconRenderer {
 
@@ -29,8 +33,25 @@ public final class SmoothIconRenderer {
         double dist(double x, double y);
     }
 
-    private static final String NAMESPACE = "popavisuals";
+    /**
+     * DynamicTexture с билинейным сэмплером.
+     * В 1.21.11 метод setFilter(boolean, boolean) удалён: фильтрация задаётся GpuSampler,
+     * а GuiGraphics.blit читает его через AbstractTexture#getSampler() (protected-поле sampler).
+     */
+    private static final class LinearTexture extends DynamicTexture {
+        LinearTexture(Supplier<String> label, NativeImage image) {
+            super(label, image);
+            this.sampler = RenderSystem.getSamplerCache().getSampler(
+                    AddressMode.CLAMP_TO_EDGE,
+                    AddressMode.CLAMP_TO_EDGE,
+                    FilterMode.LINEAR,
+                    FilterMode.LINEAR,
+                    false
+            );
+        }
+    }
 
+    private static final String NAMESPACE = "popavisuals";
     private static final double REF = 64.0;
     private static final int[] ICON_LEVELS = {32, 64};
     private static final int[] SHAPE_LEVELS = {16, 32, 64};
@@ -40,7 +61,6 @@ public final class SmoothIconRenderer {
     private static final Identifier[] CIRCLES = new Identifier[SHAPE_LEVELS.length];
     private static final Identifier[] PILLS = new Identifier[SHAPE_LEVELS.length];
     private static final Identifier[] RECTS = new Identifier[SHAPE_LEVELS.length];
-
     private static boolean ready = false;
 
     private SmoothIconRenderer() {
@@ -98,7 +118,6 @@ public final class SmoothIconRenderer {
         int capL = h / 2;
         int capR = h - capL;
         Identifier id = PILLS[idx];
-
         blit(g, id, x, y, capL, h, 0, 0, cap, hh, tw, hh, color);
         if (w - h > 0) {
             blit(g, id, x + capL, y, w - h, h, cap, 0, hh, hh, tw, hh, color);
@@ -115,7 +134,6 @@ public final class SmoothIconRenderer {
             return;
         }
         init();
-
         double dev = c * guiScale();
         int idx = SHAPE_LEVELS.length - 1;
         for (int i = 0; i < SHAPE_LEVELS.length; i++) {
@@ -128,7 +146,6 @@ public final class SmoothIconRenderer {
         int r = (int) Math.round(l * RECT_RADIUS_RATIO);
         int mid = l - 2 * r;
         Identifier id = RECTS[idx];
-
         int mw = w - 2 * c;
         int mh = h - 2 * c;
 
@@ -197,7 +214,6 @@ public final class SmoothIconRenderer {
         Sdf circleSdf = (x, y) -> circle(x, y, 32, 32, 32);
         Sdf pillSdf = (x, y) -> seg(x, y, 32, 32, 96, 32, 32);
         Sdf rectSdf = (x, y) -> rbox(x, y, 32, 32, 32, 32, 24);
-
         for (int i = 0; i < SHAPE_LEVELS.length; i++) {
             int n = SHAPE_LEVELS[i];
             double scale = REF / n;
@@ -214,7 +230,6 @@ public final class SmoothIconRenderer {
     private static Identifier generate(String path, int w, int h, double scale, double soft, Sdf sdf) {
         Identifier id = Identifier.fromNamespaceAndPath(NAMESPACE, path);
         NativeImage image = new NativeImage(NativeImage.Format.RGBA, w, h, false);
-
         for (int py = 0; py < h; py++) {
             for (int px = 0; px < w; px++) {
                 double d = sdf.dist((px + 0.5) * scale, (py + 0.5) * scale) / scale;
@@ -224,9 +239,7 @@ public final class SmoothIconRenderer {
                 image.setPixel(px, py, (alpha << 24) | 0x00FFFFFF);
             }
         }
-
-        DynamicTexture texture = new DynamicTexture(() -> id.toString(), image);
-        texture.setFilter(true, false);
+        LinearTexture texture = new LinearTexture(id::toString, image);
         texture.upload();
         Minecraft.getInstance().getTextureManager().register(id, texture);
         return id;
