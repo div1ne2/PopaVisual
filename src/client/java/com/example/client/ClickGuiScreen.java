@@ -3,69 +3,67 @@ package com.example.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.PlayerFaceExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 public class ClickGuiScreen extends Screen {
 
     private static final int PANEL_WIDTH = 540;
     private static final int PANEL_HEIGHT = 340;
-    private static final int PANEL_RADIUS = 14;
-    private static final int HEADER_HEIGHT = 44;
+    private static final int PANEL_RADIUS = 12;
+    private static final int HEADER_HEIGHT = 42;
 
-    private static final int CONTENT_PADDING_X = 14;
-    private static final int CONTENT_PADDING_TOP = 10;
-    private static final int CONTENT_PADDING_BOTTOM = 22;
+    private static final int CONTENT_PADDING_X = 16;
+    private static final int CONTENT_PADDING_TOP = 8;
+    private static final int CONTENT_PADDING_BOTTOM = 24;
     private static final int COLUMN_GAP = 12;
 
-    private static final int CARD_HEIGHT = 34;
-    private static final int CARD_GAP = 8;
+    private static final int CARD_HEIGHT = 30;
+    private static final int CARD_GAP = 6;
     private static final int CARD_RADIUS = 8;
 
     private static final int TAB_HEIGHT = 22;
     private static final int SLIDER_ROW_HEIGHT = 26;
     private static final int VIEWMODEL_SLIDER_COUNT = 7;
 
-    private static final int DOCK_BUTTON_SIZE = 32;
-    private static final int DOCK_GAP = 6;
-    private static final int DOCK_PADDING = 6;
+    private static final int DOCK_BUTTON_SIZE = 28;
+    private static final int DOCK_GAP = 4;
+    private static final int DOCK_PADDING = 5;
     private static final int DOCK_WIDTH = DOCK_BUTTON_SIZE * 4 + DOCK_GAP * 3 + DOCK_PADDING * 2;
     private static final int DOCK_HEIGHT = DOCK_BUTTON_SIZE + DOCK_PADDING * 2;
-    private static final int DOCK_RADIUS = 13;
+    private static final int DOCK_RADIUS = 12;
 
-    private static final int COLOR_PANEL_BG       = 0xEE13111A;
-    private static final int COLOR_PANEL_BORDER   = 0x22FFFFFF;
-    private static final int COLOR_HEADER_SEP     = 0x18FFFFFF;
-
-    private static final int COLOR_CARD_ACTIVE    = 0xFF1F1C2C;
-    private static final int COLOR_CARD_HOVER     = 0xFF272338;
-    private static final int COLOR_CARD_BORDER    = 0x28FFFFFF;
-    private static final int COLOR_CARD_DIS_HOVER = 0x12FFFFFF;
-
-    private static final int COLOR_SETTINGS_BG    = 0xFF171520;
-    private static final int COLOR_SETTINGS_BORD  = 0x18FFFFFF;
+    private static final int COLOR_PANEL_BG       = 0xF2121018;
+    private static final int COLOR_CARD_ACTIVE    = 0xFF1B1826;
+    private static final int COLOR_SETTINGS_BG    = 0xFF171420;
+    private static final int COLOR_SEARCH_BG      = 0xFF1B1826;
 
     private static final int COLOR_TEXT_ACTIVE    = 0xFFFFFFFF;
-    private static final int COLOR_TEXT_DISABLED  = 0xFF8E8A9E;
-    private static final int COLOR_TEXT_MUTED     = 0xFF7A7688;
-    private static final int COLOR_TEXT_DIM       = 0xFF5E5A6E;
+    private static final int COLOR_TEXT_DISABLED  = 0xFF6B677A;
+    private static final int COLOR_TEXT_HOVER     = 0xFF9A96AC;
+    private static final int COLOR_TEXT_MUTED     = 0xFF6B677A;
+    private static final int COLOR_TEXT_DIM       = 0xFF4F4B60;
 
-    private static final int COLOR_TOGGLE_OFF_BG  = 0xFF262330;
-    private static final int COLOR_TOGGLE_OFF_DOT = 0xFF77738A;
+    private static final int COLOR_TOGGLE_OFF_BG  = 0xFF2A2736;
+    private static final int COLOR_TOGGLE_OFF_DOT = 0xFF55516A;
 
     private static final int COLOR_SLIDER_TRACK   = 0xFF2A2736;
-    private static final int COLOR_TAB_IDLE       = 0xFF201D2B;
-    private static final int COLOR_DOCK_BG        = 0xEE181522;
-    private static final int COLOR_DOCK_BORDER    = 0x22FFFFFF;
+    private static final int COLOR_TAB_ACTIVE     = 0xFF2A2736;
+    private static final int COLOR_DOCK_BG        = 0xFF181522;
+    private static final int COLOR_DOCK_SELECTED  = 0xFF262236;
 
     public static final int[] ACCENT_COLORS = {
             0xFF7B4DFF,
@@ -73,6 +71,11 @@ public class ClickGuiScreen extends Screen {
             0xFF2DD4BF,
             0xFFEC4899
     };
+
+    // Если 26.3 требует FontDescription вместо Identifier в Style.withFont:
+    // new FontDescription.Resource(INTER_ID)
+    private static final Identifier INTER_ID = Identifier.fromNamespaceAndPath("popavisuals", "inter");
+    private final Map<String, Component> textCache = new HashMap<>();
 
     private final Set<Module> expandedModules = new HashSet<>();
     private Module.Category activeCategory = Module.Category.VISUALS;
@@ -175,6 +178,34 @@ public class ClickGuiScreen extends Screen {
         return ACCENT_COLORS[themeIndex % ACCENT_COLORS.length];
     }
 
+    // ---------- Текст (Inter) ----------
+
+    private Component t(String s) {
+        Component c = textCache.get(s);
+        if (c == null) {
+            if (textCache.size() > 512) textCache.clear();
+            c = Component.literal(s).withStyle(st -> st.withFont(INTER_ID));
+            textCache.put(s, c);
+        }
+        return c;
+    }
+
+    private int tw(String s) {
+        return (s == null || s.isEmpty()) ? 0 : this.font.width(t(s));
+    }
+
+    private void text(GuiGraphicsExtractor g, String s, float x, float y, int color) {
+        if (s == null || s.isEmpty()) return;
+        g.text(this.font, t(s), Math.round(x), Math.round(y), color, false);
+    }
+
+    private void textC(GuiGraphicsExtractor g, String s, float cx, float y, int color) {
+        if (s == null || s.isEmpty()) return;
+        text(g, s, cx - tw(s) / 2.0f, y, color);
+    }
+
+    // ---------- Layout ----------
+
     private LayoutSnapshot computeLayout() {
         int panelX = (this.width - PANEL_WIDTH) / 2;
         int panelY = (this.height - PANEL_HEIGHT) / 2 - 10;
@@ -236,7 +267,7 @@ public class ClickGuiScreen extends Screen {
                         int rowY = sliderStartY + s * SLIDER_ROW_HEIGHT;
                         int barY = rowY + 14;
                         snapshot.sliders.add(new SliderRowLayout(
-                                vm, offHandTab, s, sliderX, rowY, sliderWidth, barY, 5
+                                vm, offHandTab, s, sliderX, rowY, sliderWidth, barY, 4
                         ));
                     }
                 }
@@ -278,37 +309,48 @@ public class ClickGuiScreen extends Screen {
         return searchQuery + (searchFocused && blink ? "|" : "");
     }
 
+    private void toggleAllSettings() {
+        List<Module> vis = getFilteredModules();
+        boolean any = false;
+        for (Module m : vis) {
+            if (expandedModules.contains(m)) { any = true; break; }
+        }
+        if (any) expandedModules.removeAll(vis);
+        else expandedModules.addAll(vis);
+    }
+
+    // ---------- Render ----------
+
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         LayoutSnapshot layout = computeLayout();
         int accent = accentColor();
 
-        graphics.fill(0, 0, this.width, this.height, 0x88000000);
+        graphics.fill(0, 0, this.width, this.height, 0x66000000);
         HudDragManager.renderAllHudWidgets(graphics, mouseX, mouseY);
 
-        Module.drawBorderedRoundedRect(graphics, layout.panelX, layout.panelY, PANEL_WIDTH, PANEL_HEIGHT,
-                PANEL_RADIUS, COLOR_PANEL_BG, COLOR_PANEL_BORDER);
+        Module.fillRoundedRect(graphics, layout.panelX, layout.panelY, PANEL_WIDTH, PANEL_HEIGHT,
+                PANEL_RADIUS, COLOR_PANEL_BG);
 
         drawHeader(graphics, layout, mouseX, mouseY, accent);
-        graphics.fill(layout.panelX + 1, layout.panelY + HEADER_HEIGHT,
-                layout.panelX + PANEL_WIDTH - 1, layout.panelY + HEADER_HEIGHT + 1, COLOR_HEADER_SEP);
 
         graphics.enableScissor(layout.contentLeft - 2, layout.contentTop - 2,
                 layout.contentRight + 2, layout.contentBottom + 2);
 
         if (layout.cards.isEmpty()) {
             String emptyText = searchQuery.isEmpty() ? "No modules in this category" : "Nothing found";
-            int tw = FontHelper.textWidth(this.font, emptyText);
-            FontHelper.drawText(graphics, this.font, emptyText,
-                    layout.panelX + (PANEL_WIDTH - tw) / 2.0f,
-                    layout.contentTop + 60, COLOR_TEXT_MUTED, false);
+            textC(graphics, emptyText, layout.panelX + PANEL_WIDTH / 2.0f,
+                    layout.contentTop + 60, COLOR_TEXT_MUTED);
         } else {
             for (CardLayout card : layout.cards) {
                 drawModuleCard(graphics, card, mouseX, mouseY, accent);
             }
             for (CardLayout card : layout.cards) {
-                if (card.expanded && card.module instanceof ViewModel vm) {
+                if (!card.expanded) continue;
+                if (card.module instanceof ViewModel vm) {
                     drawViewModelContainerOnce(graphics, card, vm, accent);
+                } else {
+                    drawEmptySettings(graphics, card);
                 }
             }
             for (SliderRowLayout sl : layout.sliders) {
@@ -318,11 +360,15 @@ public class ClickGuiScreen extends Screen {
 
         graphics.disableScissor();
 
-        String footer = "LMB - toggle  |  RMB - settings  |  Drag HUDs in Chat";
-        FontHelper.drawText(graphics, this.font, footer,
-                layout.panelX + 16, layout.panelY + PANEL_HEIGHT - 15, COLOR_TEXT_DIM, false);
+        text(graphics, "LMB toggle   |   RMB settings   |   Chat: drag / wheel to resize HUD",
+                layout.panelX + 18, layout.panelY + PANEL_HEIGHT - 17, COLOR_TEXT_DIM);
 
         drawDock(graphics, layout, mouseX, mouseY, accent);
+    }
+
+    private boolean iconHover(int mouseX, int mouseY, int iconX, int panelY) {
+        return mouseX >= iconX - 7 && mouseX <= iconX + 19
+                && mouseY >= panelY + 6 && mouseY <= panelY + HEADER_HEIGHT - 6;
     }
 
     private void drawHeader(GuiGraphicsExtractor g, LayoutSnapshot layout,
@@ -330,87 +376,107 @@ public class ClickGuiScreen extends Screen {
         int x = layout.panelX;
         int y = layout.panelY;
 
-        int logoX = x + 16;
-        int logoY = y + 12;
-        Module.fillRoundedRect(g, logoX, logoY, 20, 20, 5, accent);
-        FontHelper.drawCentered(g, this.font, "P", logoX + 10, logoY + 6, COLOR_TEXT_ACTIVE, false);
+        drawPulseIcon(g, x + 16, y + 15, accent);
 
         if (searchFocused || !searchQuery.isEmpty()) {
-            int boxX = x + 44;
-            int boxY = y + 10;
-            int boxW = 220;
-            int boxH = 24;
-            Module.fillRoundedRect(g, boxX, boxY, boxW, boxH, 6, 0xFF1D1A29);
+            int boxX = x + 46;
+            int boxY = y + 9;
+            Module.fillRoundedRect(g, boxX, boxY, 200, 24, 7, COLOR_SEARCH_BG);
             int color = searchQuery.isEmpty() ? COLOR_TEXT_MUTED : COLOR_TEXT_ACTIVE;
-            FontHelper.drawText(g, this.font, searchDisplayText(), boxX + 8, boxY + 8, color, false);
+            text(g, searchDisplayText(), boxX + 10, boxY + 8, color);
         } else {
-            int tabX = x + 44;
+            int tabX = x + 48;
+            int textY = y + (HEADER_HEIGHT - 8) / 2;
             for (Module.Category cat : Module.Category.values()) {
                 String label = cat.getDisplayName();
-                int tw = FontHelper.textWidth(this.font, label);
+                int w = tw(label);
                 boolean active = cat == activeCategory;
-
-                int tabY = y + 12;
-                boolean hovered = mouseX >= tabX - 4 && mouseX <= tabX + tw + 4
+                boolean hovered = mouseX >= tabX - 4 && mouseX <= tabX + w + 4
                         && mouseY >= y + 6 && mouseY <= y + HEADER_HEIGHT - 6;
-
-                int textColor = active ? COLOR_TEXT_ACTIVE : (hovered ? 0xFFB8B4C8 : COLOR_TEXT_MUTED);
-                FontHelper.drawText(g, this.font, label, tabX, tabY, textColor, false);
-
-                if (active) {
-                    Module.fillRoundedRect(g, tabX, tabY + 14, tw, 2, 1, accent);
-                }
-                tabX += tw + 22;
+                int color = active ? COLOR_TEXT_ACTIVE : (hovered ? COLOR_TEXT_HOVER : COLOR_TEXT_MUTED);
+                text(g, label, tabX, textY, color);
+                tabX += w + 22;
             }
         }
 
         int rightX = x + PANEL_WIDTH - 16;
+        int iconY = y + 15;
 
-        int avatarX = rightX - 22;
-        int avatarY = y + 11;
-        drawPlayerAvatar(g, avatarX, avatarY, 22);
+        int themeX = rightX - 98;
+        int searchX = rightX - 72;
+        int settingsX = rightX - 46;
 
-        int searchX = rightX - 56;
-        int searchY = y + 14;
-        boolean searchHover = mouseX >= searchX - 6 && mouseX <= searchX + 22
-                && mouseY >= y + 8 && mouseY <= y + 36;
-        drawSearchIcon(g, searchX, searchY, searchFocused || searchHover ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
+        drawThemeIcon(g, themeX, iconY, iconHover(mouseX, mouseY, themeX, y) ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
+        drawSearchIcon(g, searchX, iconY,
+                (searchFocused || iconHover(mouseX, mouseY, searchX, y)) ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
+        drawSettingsIcon(g, settingsX, iconY, iconHover(mouseX, mouseY, settingsX, y) ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
 
-        int themeX = rightX - 88;
-        int themeY = y + 14;
-        boolean themeHover = mouseX >= themeX - 6 && mouseX <= themeX + 20
-                && mouseY >= y + 8 && mouseY <= y + 36;
-        drawThemeIcon(g, themeX, themeY, themeHover ? 0xFFFFD166 : accent);
+        drawPlayerHead(g, rightX - 20, y + 11, 20);
     }
 
-    private void drawPlayerAvatar(GuiGraphicsExtractor g, int ax, int ay, int size) {
+    private void drawPlayerHead(GuiGraphicsExtractor g, int ax, int ay, int size) {
         Minecraft mc = Minecraft.getInstance();
-        Module.fillRoundedRect(g, ax, ay, size, size, 5, 0xFF2A2736);
-
-        String name = (mc.player != null) ? mc.player.getName().getString() : "P";
-        String letter = name.isEmpty() ? "P" : name.substring(0, 1).toUpperCase(Locale.ROOT);
-        FontHelper.drawCentered(g, this.font, letter, ax + size / 2.0f, ay + size / 2.0f - 4, 0xFFDDD9EA, false);
-
-        g.fill(ax + size - 5, ay + size - 5, ax + size, ay + size, 0xFF2BD67B);
-        g.fill(ax + size - 4, ay + size - 4, ax + size - 1, ay + size - 1, 0xFFFFFFFF);
+        if (mc.player != null) {
+            PlayerFaceExtractor.extractRenderState(g, mc.player.getSkin(), ax, ay, size);
+        } else {
+            Module.fillRoundedRect(g, ax, ay, size, size, 5, COLOR_TOGGLE_OFF_BG);
+        }
     }
 
-    private void drawSearchIcon(GuiGraphicsExtractor g, int x, int y, int color) {
-        g.fill(x + 2, y,     x + 8, y + 2, color);
-        g.fill(x + 2, y + 6, x + 8, y + 8, color);
-        g.fill(x,     y + 2, x + 2, y + 6, color);
-        g.fill(x + 8, y + 2, x + 10, y + 6, color);
-        g.fill(x + 7, y + 7, x + 11, y + 9, color);
-        g.fill(x + 9, y + 9, x + 12, y + 12, color);
+    // ---------- Иконки (тонкие, 1px) ----------
+
+    private static void ring(GuiGraphicsExtractor g, int cx, int cy, int r, int color) {
+        for (int y = -r; y <= r; y++) {
+            int xo = (int) Math.round(Math.sqrt(r * r - y * y));
+            if (Math.abs(y) == r) {
+                g.fill(cx - xo, cy + y, cx + xo + 1, cy + y + 1, color);
+            } else {
+                int xi = (int) Math.round(Math.sqrt((r - 1) * (r - 1) - y * y));
+                int leftEnd = Math.max(cx - xi, cx - xo + 1);
+                int rightStart = Math.min(cx + xi + 1, cx + xo);
+                g.fill(cx - xo, cy + y, leftEnd, cy + y + 1, color);
+                g.fill(rightStart, cy + y, cx + xo + 1, cy + y + 1, color);
+            }
+        }
+    }
+
+    private void drawPulseIcon(GuiGraphicsExtractor g, int x, int y, int color) {
+        g.fill(x,      y + 6, x + 4,  y + 8,  color);
+        g.fill(x + 4,  y + 4, x + 6,  y + 8,  color);
+        g.fill(x + 6,  y + 6, x + 7,  y + 8,  color);
+        g.fill(x + 7,  y,     x + 9,  y + 8,  color);
+        g.fill(x + 9,  y + 6, x + 11, y + 12, color);
+        g.fill(x + 11, y + 4, x + 13, y + 8,  color);
+        g.fill(x + 13, y + 6, x + 18, y + 8,  color);
     }
 
     private void drawThemeIcon(GuiGraphicsExtractor g, int x, int y, int color) {
-        g.fill(x + 3, y + 3, x + 9, y + 9, color);
-        g.fill(x + 5, y,     x + 7, y + 2, color);
-        g.fill(x + 5, y + 10, x + 7, y + 12, color);
-        g.fill(x,     y + 5, x + 2, y + 7, color);
-        g.fill(x + 10, y + 5, x + 12, y + 7, color);
+        int cx = x + 6;
+        int cy = y + 6;
+        ring(g, cx, cy, 5, color);
+        for (int yy = -3; yy <= 3; yy++) {
+            int w = (int) Math.round(Math.sqrt(9 - yy * yy));
+            g.fill(cx - w, cy + yy, cx + 1, cy + yy + 1, color);
+        }
     }
+
+    private void drawSearchIcon(GuiGraphicsExtractor g, int x, int y, int color) {
+        ring(g, x + 5, y + 5, 4, color);
+        for (int i = 0; i < 3; i++) {
+            g.fill(x + 8 + i, y + 8 + i, x + 10 + i, y + 10 + i, color);
+        }
+    }
+
+    private void drawSettingsIcon(GuiGraphicsExtractor g, int x, int y, int color) {
+        g.fill(x, y + 2,  x + 12, y + 3,  color);
+        g.fill(x + 7, y + 1, x + 10, y + 4, color);
+        g.fill(x, y + 6,  x + 12, y + 7,  color);
+        g.fill(x + 2, y + 5, x + 5, y + 8,  color);
+        g.fill(x, y + 10, x + 12, y + 11, color);
+        g.fill(x + 6, y + 9, x + 9, y + 12, color);
+    }
+
+    // ---------- Карточки модулей ----------
 
     private void drawModuleCard(GuiGraphicsExtractor g, CardLayout card,
                                 int mouseX, int mouseY, int accent) {
@@ -422,25 +488,19 @@ public class ClickGuiScreen extends Screen {
 
         boolean hovered = mouseX >= x && mouseX <= x + w
                 && mouseY >= y && mouseY <= y + h;
-
         boolean enabled = m.isEnabled();
 
         if (enabled || card.expanded) {
-            int bg = hovered ? COLOR_CARD_HOVER : COLOR_CARD_ACTIVE;
-            int border = hovered ? accent : COLOR_CARD_BORDER;
-            Module.drawBorderedRoundedRect(g, x, y, w, h, CARD_RADIUS, bg, border);
-        } else if (hovered) {
-            Module.fillRoundedRect(g, x, y, w, h, CARD_RADIUS, COLOR_CARD_DIS_HOVER);
+            Module.fillRoundedRect(g, x, y, w, h, CARD_RADIUS, COLOR_CARD_ACTIVE);
         }
 
-        int textColor = enabled ? COLOR_TEXT_ACTIVE : COLOR_TEXT_DISABLED;
-        FontHelper.drawText(g, this.font, m.getName(), x + 14, y + (h - 8) / 2.0f, textColor, false);
+        int textColor = enabled ? COLOR_TEXT_ACTIVE : (hovered ? COLOR_TEXT_HOVER : COLOR_TEXT_DISABLED);
+        text(g, m.getName(), x + 12, y + (h - 8) / 2.0f, textColor);
 
-        int dotsX = x + w - 58;
-        int dotsY = y + (h - 8) / 2;
+        int dotsX = x + w - 62;
         boolean dotsHover = mouseX >= dotsX - 4 && mouseX <= dotsX + 18
                 && mouseY >= y + 4 && mouseY <= y + h - 4;
-        FontHelper.drawText(g, this.font, "...", dotsX, dotsY, dotsHover ? COLOR_TEXT_ACTIVE : COLOR_TEXT_DIM, false);
+        text(g, "...", dotsX, y + (h - 8) / 2.0f, dotsHover ? COLOR_TEXT_ACTIVE : COLOR_TEXT_DIM);
 
         int toggleW = 26;
         int toggleH = 14;
@@ -456,6 +516,15 @@ public class ClickGuiScreen extends Screen {
         }
     }
 
+    private void drawEmptySettings(GuiGraphicsExtractor g, CardLayout card) {
+        int dx = card.x + 4;
+        int dy = card.y + card.height;
+        int dw = card.width - 8;
+        int dh = getSettingsHeight(card.module) - 2;
+        Module.fillRoundedRect(g, dx, dy, dw, dh, 8, COLOR_SETTINGS_BG);
+        textC(g, "No settings", dx + dw / 2.0f, dy + (dh - 8) / 2.0f, COLOR_TEXT_DIM);
+    }
+
     private void drawViewModelContainerOnce(GuiGraphicsExtractor g, CardLayout parentCard,
                                             ViewModel vm, int accent) {
         int dropdownX = parentCard.x + 4;
@@ -463,27 +532,26 @@ public class ClickGuiScreen extends Screen {
         int dropdownW = parentCard.width - 8;
         int dropdownH = getSettingsHeight(vm) - 2;
 
-        Module.drawBorderedRoundedRect(g, dropdownX, dropdownY, dropdownW, dropdownH, 8,
-                COLOR_SETTINGS_BG, COLOR_SETTINGS_BORD);
+        Module.fillRoundedRect(g, dropdownX, dropdownY, dropdownW, dropdownH, 8, COLOR_SETTINGS_BG);
 
         int tabX = dropdownX + 10;
         int tabY = dropdownY + 6;
         int tabTotalW = dropdownW - 20;
         int halfW = tabTotalW / 2;
         int tabH = TAB_HEIGHT;
+        int textY = tabY + (tabH - 8) / 2;
+
+        int leftCx = tabX + (halfW - 2) / 2;
+        int rightCx = tabX + halfW + 2 + (halfW - 2) / 2;
 
         if (!offHandTab) {
-            Module.fillRoundedRect(g, tabX, tabY, halfW - 2, tabH, 6, accent);
-            FontHelper.drawCentered(g, this.font, "Main Hand", tabX + (halfW - 2) / 2.0f, tabY + 7, 0xFFFFFFFF, false);
-
-            Module.fillRoundedRect(g, tabX + halfW + 2, tabY, halfW - 2, tabH, 6, COLOR_TAB_IDLE);
-            FontHelper.drawCentered(g, this.font, "Off Hand", tabX + halfW + 2 + (halfW - 2) / 2.0f, tabY + 7, COLOR_TEXT_MUTED, false);
+            Module.fillRoundedRect(g, tabX, tabY, halfW - 2, tabH, 6, COLOR_TAB_ACTIVE);
+            textC(g, "Main Hand", leftCx, textY, COLOR_TEXT_ACTIVE);
+            textC(g, "Off Hand", rightCx, textY, COLOR_TEXT_MUTED);
         } else {
-            Module.fillRoundedRect(g, tabX, tabY, halfW - 2, tabH, 6, COLOR_TAB_IDLE);
-            FontHelper.drawCentered(g, this.font, "Main Hand", tabX + (halfW - 2) / 2.0f, tabY + 7, COLOR_TEXT_MUTED, false);
-
-            Module.fillRoundedRect(g, tabX + halfW + 2, tabY, halfW - 2, tabH, 6, accent);
-            FontHelper.drawCentered(g, this.font, "Off Hand", tabX + halfW + 2 + (halfW - 2) / 2.0f, tabY + 7, 0xFFFFFFFF, false);
+            Module.fillRoundedRect(g, tabX + halfW + 2, tabY, halfW - 2, tabH, 6, COLOR_TAB_ACTIVE);
+            textC(g, "Main Hand", leftCx, textY, COLOR_TEXT_MUTED);
+            textC(g, "Off Hand", rightCx, textY, COLOR_TEXT_ACTIVE);
         }
     }
 
@@ -498,11 +566,9 @@ public class ClickGuiScreen extends Screen {
         float[] mins = {-2.0f, -2.0f, -2.0f, 0.2f, -180.0f, -180.0f, -180.0f};
         float[] maxs = {2.0f, 2.0f, 2.0f, 2.0f, 180.0f, 180.0f, 180.0f};
 
-        FontHelper.drawText(g, this.font, labels[sl.index], sl.sliderX, sl.sliderY + 2, COLOR_TEXT_MUTED, false);
+        text(g, labels[sl.index], sl.sliderX, sl.sliderY + 2, COLOR_TEXT_MUTED);
         String valStr = String.format(Locale.ROOT, "%.2f", values[sl.index]);
-        int valW = FontHelper.textWidth(this.font, valStr);
-        FontHelper.drawText(g, this.font, valStr,
-                sl.sliderX + sl.sliderWidth - valW, sl.sliderY + 2, COLOR_TEXT_ACTIVE, false);
+        text(g, valStr, sl.sliderX + sl.sliderWidth - tw(valStr), sl.sliderY + 2, COLOR_TEXT_ACTIVE);
 
         Module.fillRoundedRect(g, sl.sliderX, sl.barY, sl.sliderWidth, sl.barHeight, 2, COLOR_SLIDER_TRACK);
 
@@ -511,18 +577,17 @@ public class ClickGuiScreen extends Screen {
         int fillW = Math.max(2, (int) (sl.sliderWidth * percent));
 
         Module.fillRoundedRect(g, sl.sliderX, sl.barY, fillW, sl.barHeight, 2, accent);
-
-        int thumbX = sl.sliderX + fillW - 2;
-        Module.fillRoundedRect(g, thumbX, sl.barY - 3, 4, sl.barHeight + 6, 2, 0xFFFFFFFF);
+        Module.fillRoundedRect(g, sl.sliderX + fillW - 2, sl.barY - 3, 4, sl.barHeight + 6, 2, 0xFFFFFFFF);
     }
+
+    // ---------- Dock ----------
 
     private void drawDock(GuiGraphicsExtractor g, LayoutSnapshot layout,
                           int mouseX, int mouseY, int accent) {
         int dockX = (this.width - DOCK_WIDTH) / 2;
         int dockY = layout.panelY + PANEL_HEIGHT + 10;
 
-        Module.drawBorderedRoundedRect(g, dockX, dockY, DOCK_WIDTH, DOCK_HEIGHT,
-                DOCK_RADIUS, COLOR_DOCK_BG, COLOR_DOCK_BORDER);
+        Module.fillRoundedRect(g, dockX, dockY, DOCK_WIDTH, DOCK_HEIGHT, DOCK_RADIUS, COLOR_DOCK_BG);
 
         Module.Category[] cats = Module.Category.values();
         for (int i = 0; i < 4; i++) {
@@ -534,18 +599,16 @@ public class ClickGuiScreen extends Screen {
 
             if (i < 3) {
                 boolean selected = cats[i] == activeCategory && searchQuery.isEmpty();
-                int bg = selected ? accent : (hovered ? 0xFF262236 : 0x00000000);
-                if (bg != 0) {
-                    Module.fillRoundedRect(g, bx, by, DOCK_BUTTON_SIZE, DOCK_BUTTON_SIZE, 8, bg);
+                if (selected) {
+                    Module.fillRoundedRect(g, bx, by, DOCK_BUTTON_SIZE, DOCK_BUTTON_SIZE, 8, COLOR_DOCK_SELECTED);
                 }
-                int iconColor = selected ? 0xFFFFFFFF : COLOR_TEXT_MUTED;
-                drawDockCategoryIcon(g, bx + 8, by + 8, i, iconColor);
+                int iconColor = selected ? COLOR_TEXT_ACTIVE : (hovered ? COLOR_TEXT_HOVER : COLOR_TEXT_MUTED);
+                drawDockCategoryIcon(g, bx + 6, by + 6, i, iconColor);
             } else {
-                int bg = hovered ? 0xFF262236 : 0x00000000;
-                if (bg != 0) {
-                    Module.fillRoundedRect(g, bx, by, DOCK_BUTTON_SIZE, DOCK_BUTTON_SIZE, 8, bg);
+                if (hovered) {
+                    Module.fillRoundedRect(g, bx, by, DOCK_BUTTON_SIZE, DOCK_BUTTON_SIZE, 8, COLOR_DOCK_SELECTED);
                 }
-                drawThemeIcon(g, bx + 9, by + 9, accent);
+                drawThemeIcon(g, bx + 8, by + 8, accent);
             }
         }
     }
@@ -559,7 +622,6 @@ public class ClickGuiScreen extends Screen {
         } else if (index == 1) {
             g.fill(x, y + 1, x + 6, y + 15, color);
             g.fill(x + 10, y + 1, x + 16, y + 15, color);
-            g.fill(x + 2, y + 4, x + 4, y + 12, 0x00000000);
         } else {
             g.fill(x, y, x + 7, y + 7, color);
             g.fill(x + 9, y, x + 16, y + 7, color);
@@ -567,6 +629,8 @@ public class ClickGuiScreen extends Screen {
             g.fill(x + 9, y + 9, x + 16, y + 16, color);
         }
     }
+
+    // ---------- Слайдеры ----------
 
     private void updateSlider(DraggingSlider slider, double mouseX) {
         float percent = (float) (mouseX - slider.sliderX) / slider.sliderWidth;
@@ -594,6 +658,8 @@ public class ClickGuiScreen extends Screen {
             }
         }
     }
+
+    // ---------- Ввод ----------
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
@@ -644,39 +710,45 @@ public class ClickGuiScreen extends Screen {
         if (mouseY >= panelY && mouseY <= panelY + HEADER_HEIGHT
                 && mouseX >= panelX && mouseX <= panelX + PANEL_WIDTH) {
             int rightX = panelX + PANEL_WIDTH - 16;
+            int themeX = rightX - 98;
+            int searchX = rightX - 72;
+            int settingsX = rightX - 46;
+            boolean left = button == InputConstants.MOUSE_BUTTON_LEFT;
 
-            int searchX = rightX - 56;
-            boolean clickedSearchIcon = button == InputConstants.MOUSE_BUTTON_LEFT
-                    && mouseX >= searchX - 10 && mouseX <= searchX + 24;
-
-            boolean clickedSearchBox = button == InputConstants.MOUSE_BUTTON_LEFT
-                    && (searchFocused || !searchQuery.isEmpty())
-                    && mouseX >= panelX + 40 && mouseX <= panelX + 40 + 230
-                    && mouseY >= panelY + 6 && mouseY <= panelY + 38;
-
-            if (clickedSearchIcon || clickedSearchBox) {
+            if (left && iconHover(mouseX, mouseY, searchX, panelY)) {
                 searchFocused = true;
                 return true;
             }
 
-            int themeX = rightX - 88;
-            if (button == InputConstants.MOUSE_BUTTON_LEFT
-                    && mouseX >= themeX - 6 && mouseX <= themeX + 20) {
+            boolean clickedSearchBox = left
+                    && (searchFocused || !searchQuery.isEmpty())
+                    && mouseX >= panelX + 46 && mouseX <= panelX + 246
+                    && mouseY >= panelY + 6 && mouseY <= panelY + 38;
+            if (clickedSearchBox) {
+                searchFocused = true;
+                return true;
+            }
+
+            if (left && iconHover(mouseX, mouseY, themeX, panelY)) {
                 themeIndex = (themeIndex + 1) % ACCENT_COLORS.length;
                 return true;
             }
 
-            if (button == InputConstants.MOUSE_BUTTON_LEFT && !searchFocused && searchQuery.isEmpty()) {
-                int tabX = panelX + 44;
+            if (left && iconHover(mouseX, mouseY, settingsX, panelY)) {
+                toggleAllSettings();
+                return true;
+            }
+
+            if (left && !searchFocused && searchQuery.isEmpty()) {
+                int tabX = panelX + 48;
                 for (Module.Category cat : Module.Category.values()) {
-                    String label = cat.getDisplayName();
-                    int tw = FontHelper.textWidth(this.font, label);
-                    if (mouseX >= tabX - 4 && mouseX <= tabX + tw + 4) {
+                    int w = tw(cat.getDisplayName());
+                    if (mouseX >= tabX - 4 && mouseX <= tabX + w + 4) {
                         activeCategory = cat;
                         scrollY = 0;
                         return true;
                     }
-                    tabX += tw + 22;
+                    tabX += w + 22;
                 }
             }
 
@@ -737,8 +809,8 @@ public class ClickGuiScreen extends Screen {
                 }
 
                 if (button == InputConstants.MOUSE_BUTTON_LEFT) {
-                    int dotsX = card.x + card.width - 62;
-                    if (mouseX >= dotsX && mouseX <= dotsX + 20) {
+                    int dotsX = card.x + card.width - 66;
+                    if (mouseX >= dotsX && mouseX <= dotsX + 22) {
                         if (!expandedModules.remove(m)) {
                             expandedModules.add(m);
                         }
