@@ -211,6 +211,30 @@ public class ClickGuiScreen extends Screen {
         text(g, s, cx - tw(s) / 2.0f, y, color);
     }
 
+    // ---------- Гладкие примитивы ----------
+
+    private static void rr(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int color) {
+        SmoothIconRenderer.roundedRect(g, x, y, w, h, r, color);
+    }
+
+    private static void rrBorder(GuiGraphicsExtractor g, int x, int y, int w, int h, int r,
+                                 int fill, int border) {
+        SmoothIconRenderer.borderedRoundedRect(g, x, y, w, h, r, fill, border);
+    }
+
+    private static void pill(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
+        SmoothIconRenderer.pill(g, x, y, w, h, color);
+    }
+
+    private static void dot(GuiGraphicsExtractor g, int x, int y, int size, int color) {
+        SmoothIconRenderer.circle(g, x, y, size, color);
+    }
+
+    private static void icon(GuiGraphicsExtractor g, SmoothIconRenderer.Icon icon,
+                             int x, int y, int size, int color) {
+        SmoothIconRenderer.icon(g, icon, x, y, size, color);
+    }
+
     // ---------- Layout ----------
 
     private int dockX() {
@@ -344,7 +368,7 @@ public class ClickGuiScreen extends Screen {
         graphics.fill(0, 0, this.width, this.height, 0x66000000);
         HudDragManager.renderAllHudWidgets(graphics, mouseX, mouseY);
 
-        Module.fillRoundedRect(graphics, layout.panelX, layout.panelY, PANEL_WIDTH, PANEL_HEIGHT,
+        rr(graphics, layout.panelX, layout.panelY, PANEL_WIDTH, PANEL_HEIGHT,
                 PANEL_RADIUS, COLOR_PANEL_BG);
 
         drawHeader(graphics, layout, mouseX, mouseY, accent);
@@ -390,12 +414,12 @@ public class ClickGuiScreen extends Screen {
         int x = layout.panelX;
         int y = layout.panelY;
 
-        drawPulseIcon(g, x + 22, y + 24, accent);
+        icon(g, SmoothIconRenderer.Icon.PULSE_LOGO, x + 21, y + 20, 20, accent);
 
         if (searchFocused || !searchQuery.isEmpty()) {
             int boxX = x + 54;
             int boxY = y + 18;
-            Module.fillRoundedRect(g, boxX, boxY, 220, 24, 7, COLOR_SEARCH_BG);
+            rr(g, boxX, boxY, 220, 24, 7, COLOR_SEARCH_BG);
             int color = searchQuery.isEmpty() ? COLOR_TEXT_MUTED : COLOR_TEXT_ACTIVE;
             text(g, searchDisplayText(), boxX + 10, boxY + 8, color);
         } else {
@@ -420,10 +444,11 @@ public class ClickGuiScreen extends Screen {
         int searchX = rightX - 92;
         int settingsX = rightX - 64;
 
-        drawSunIcon(g, themeX, iconY, iconHover(mouseX, mouseY, themeX, y) ? 0xFFFFA85C : COLOR_SUN);
-        drawSearchIcon(g, searchX, iconY,
+        icon(g, SmoothIconRenderer.Icon.SUN, themeX - 2, iconY - 2, 16,
+                iconHover(mouseX, mouseY, themeX, y) ? 0xFFFFA85C : COLOR_SUN);
+        icon(g, SmoothIconRenderer.Icon.SEARCH, searchX - 1, iconY - 1, 14,
                 (searchFocused || iconHover(mouseX, mouseY, searchX, y)) ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
-        drawGearIcon(g, settingsX, iconY,
+        icon(g, SmoothIconRenderer.Icon.SETTINGS, settingsX - 1, iconY - 1, 14,
                 iconHover(mouseX, mouseY, settingsX, y) ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
 
         drawPlayerHead(g, rightX - 26, y + 19, 22);
@@ -434,80 +459,8 @@ public class ClickGuiScreen extends Screen {
         if (mc.player != null) {
             PlayerFaceExtractor.extractRenderState(g, mc.player.getSkin(), ax, ay, size);
         } else {
-            Module.fillRoundedRect(g, ax, ay, size, size, 5, COLOR_TOGGLE_OFF_BG);
+            rr(g, ax, ay, size, size, 5, COLOR_TOGGLE_OFF_BG);
         }
-    }
-
-    // ---------- Иконки ----------
-
-    private static void ring(GuiGraphicsExtractor g, int cx, int cy, int r, int color) {
-        for (int y = -r; y <= r; y++) {
-            int xo = (int) Math.round(Math.sqrt(r * r - y * y));
-            if (Math.abs(y) == r) {
-                g.fill(cx - xo, cy + y, cx + xo + 1, cy + y + 1, color);
-            } else {
-                int xi = (int) Math.round(Math.sqrt((r - 1) * (r - 1) - y * y));
-                int leftEnd = Math.max(cx - xi, cx - xo + 1);
-                int rightStart = Math.min(cx + xi + 1, cx + xo);
-                g.fill(cx - xo, cy + y, leftEnd, cy + y + 1, color);
-                g.fill(rightStart, cy + y, cx + xo + 1, cy + y + 1, color);
-            }
-        }
-    }
-
-    private void drawPulseIcon(GuiGraphicsExtractor g, int x, int y, int color) {
-        g.fill(x,      y + 6, x + 4,  y + 8,  color);
-        g.fill(x + 4,  y + 4, x + 6,  y + 8,  color);
-        g.fill(x + 6,  y + 6, x + 7,  y + 8,  color);
-        g.fill(x + 7,  y,     x + 9,  y + 8,  color);
-        g.fill(x + 9,  y + 6, x + 11, y + 12, color);
-        g.fill(x + 11, y + 4, x + 13, y + 8,  color);
-        g.fill(x + 13, y + 6, x + 18, y + 8,  color);
-    }
-
-    private void drawSunIcon(GuiGraphicsExtractor g, int x, int y, int color) {
-        int cx = x + 6;
-        int cy = y + 6;
-        for (int yy = -2; yy <= 2; yy++) {
-            int w = (int) Math.round(Math.sqrt(6.5 - yy * yy));
-            g.fill(cx - w, cy + yy, cx + w + 1, cy + yy + 1, color);
-        }
-        g.fill(cx, cy - 6, cx + 1, cy - 4, color);
-        g.fill(cx, cy + 4, cx + 1, cy + 6, color);
-        g.fill(cx - 6, cy, cx - 4, cy + 1, color);
-        g.fill(cx + 4, cy, cx + 6, cy + 1, color);
-        g.fill(cx - 4, cy - 4, cx - 3, cy - 3, color);
-        g.fill(cx + 3, cy - 4, cx + 4, cy - 3, color);
-        g.fill(cx - 4, cy + 3, cx - 3, cy + 4, color);
-        g.fill(cx + 3, cy + 3, cx + 4, cy + 4, color);
-    }
-
-    private void drawThemeIcon(GuiGraphicsExtractor g, int x, int y, int color) {
-        int cx = x + 6;
-        int cy = y + 6;
-        ring(g, cx, cy, 5, color);
-        for (int yy = -3; yy <= 3; yy++) {
-            int w = (int) Math.round(Math.sqrt(9 - yy * yy));
-            g.fill(cx - w, cy + yy, cx + 1, cy + yy + 1, color);
-        }
-    }
-
-    private void drawSearchIcon(GuiGraphicsExtractor g, int x, int y, int color) {
-        ring(g, x + 5, y + 5, 4, color);
-        for (int i = 0; i < 3; i++) {
-            g.fill(x + 8 + i, y + 8 + i, x + 10 + i, y + 10 + i, color);
-        }
-    }
-
-    private void drawGearIcon(GuiGraphicsExtractor g, int x, int y, int color) {
-        int cx = x + 6;
-        int cy = y + 6;
-        ring(g, cx, cy, 4, color);
-        g.fill(cx - 1, cy - 6, cx + 1, cy - 4, color);
-        g.fill(cx - 1, cy + 4, cx + 1, cy + 6, color);
-        g.fill(cx - 6, cy - 1, cx - 4, cy + 1, color);
-        g.fill(cx + 4, cy - 1, cx + 6, cy + 1, color);
-        g.fill(cx - 1, cy - 1, cx + 1, cy + 1, color);
     }
 
     // ---------- Карточки модулей ----------
@@ -525,7 +478,7 @@ public class ClickGuiScreen extends Screen {
         boolean enabled = m.isEnabled();
 
         if (enabled || card.expanded) {
-            Module.drawBorderedRoundedRect(g, x, y, w, h, CARD_RADIUS, COLOR_CARD_ACTIVE,
+            rrBorder(g, x, y, w, h, CARD_RADIUS, COLOR_CARD_ACTIVE,
                     hovered ? COLOR_CARD_BORDER_HV : COLOR_CARD_BORDER);
         }
 
@@ -536,7 +489,13 @@ public class ClickGuiScreen extends Screen {
         boolean dotsHover = mouseX >= dotsX - 4 && mouseX <= dotsX + 18
                 && mouseY >= y + 4 && mouseY <= y + h - 4;
         int dotsColor = dotsHover ? COLOR_TEXT_ACTIVE : (enabled ? COLOR_DOTS_ON : COLOR_TEXT_MUTED);
-        text(g, "...", dotsX, y + (h - 8) / 2.0f, dotsColor);
+
+        int dotSize = 4;
+        int dotStep = 6;
+        int dotY = y + (h - dotSize) / 2;
+        for (int i = 0; i < 3; i++) {
+            dot(g, dotsX - 1 + i * dotStep, dotY, dotSize, dotsColor);
+        }
 
         int toggleW = 26;
         int toggleH = 14;
@@ -544,11 +503,11 @@ public class ClickGuiScreen extends Screen {
         int toggleY = y + (h - toggleH) / 2;
 
         if (enabled) {
-            Module.fillRoundedRect(g, toggleX, toggleY, toggleW, toggleH, 7, accent);
-            Module.fillRoundedRect(g, toggleX + toggleW - 12, toggleY + 2, 10, 10, 5, 0xFFFFFFFF);
+            pill(g, toggleX, toggleY, toggleW, toggleH, accent);
+            dot(g, toggleX + toggleW - 12, toggleY + 2, 10, 0xFFFFFFFF);
         } else {
-            Module.fillRoundedRect(g, toggleX, toggleY, toggleW, toggleH, 7, COLOR_TOGGLE_OFF_BG);
-            Module.fillRoundedRect(g, toggleX + 2, toggleY + 2, 10, 10, 5, COLOR_TOGGLE_OFF_DOT);
+            pill(g, toggleX, toggleY, toggleW, toggleH, COLOR_TOGGLE_OFF_BG);
+            dot(g, toggleX + 2, toggleY + 2, 10, COLOR_TOGGLE_OFF_DOT);
         }
     }
 
@@ -557,7 +516,7 @@ public class ClickGuiScreen extends Screen {
         int dy = card.y + card.height;
         int dw = card.width - 8;
         int dh = getSettingsHeight(card.module) - 2;
-        Module.fillRoundedRect(g, dx, dy, dw, dh, 8, COLOR_SETTINGS_BG);
+        rr(g, dx, dy, dw, dh, 8, COLOR_SETTINGS_BG);
         textC(g, "No settings", dx + dw / 2.0f, dy + (dh - 8) / 2.0f, COLOR_TEXT_DIM);
     }
 
@@ -567,7 +526,7 @@ public class ClickGuiScreen extends Screen {
         int dropdownW = parentCard.width - 8;
         int dropdownH = getSettingsHeight(vm) - 2;
 
-        Module.fillRoundedRect(g, dropdownX, dropdownY, dropdownW, dropdownH, 8, COLOR_SETTINGS_BG);
+        rr(g, dropdownX, dropdownY, dropdownW, dropdownH, 8, COLOR_SETTINGS_BG);
 
         int tabX = dropdownX + 10;
         int tabY = dropdownY + 6;
@@ -580,11 +539,11 @@ public class ClickGuiScreen extends Screen {
         int rightCx = tabX + halfW + 2 + (halfW - 2) / 2;
 
         if (!offHandTab) {
-            Module.fillRoundedRect(g, tabX, tabY, halfW - 2, tabH, 6, COLOR_TAB_ACTIVE);
+            rr(g, tabX, tabY, halfW - 2, tabH, 6, COLOR_TAB_ACTIVE);
             textC(g, "Main Hand", leftCx, textY, COLOR_TEXT_ACTIVE);
             textC(g, "Off Hand", rightCx, textY, COLOR_TEXT_MUTED);
         } else {
-            Module.fillRoundedRect(g, tabX + halfW + 2, tabY, halfW - 2, tabH, 6, COLOR_TAB_ACTIVE);
+            rr(g, tabX + halfW + 2, tabY, halfW - 2, tabH, 6, COLOR_TAB_ACTIVE);
             textC(g, "Main Hand", leftCx, textY, COLOR_TEXT_MUTED);
             textC(g, "Off Hand", rightCx, textY, COLOR_TEXT_ACTIVE);
         }
@@ -605,14 +564,14 @@ public class ClickGuiScreen extends Screen {
         String valStr = String.format(Locale.ROOT, "%.2f", values[sl.index]);
         text(g, valStr, sl.sliderX + sl.sliderWidth - tw(valStr), sl.sliderY + 2, COLOR_TEXT_ACTIVE);
 
-        Module.fillRoundedRect(g, sl.sliderX, sl.barY, sl.sliderWidth, sl.barHeight, 2, COLOR_SLIDER_TRACK);
+        pill(g, sl.sliderX, sl.barY, sl.sliderWidth, sl.barHeight, COLOR_SLIDER_TRACK);
 
         float percent = (values[sl.index] - mins[sl.index]) / (maxs[sl.index] - mins[sl.index]);
         percent = Math.max(0.0f, Math.min(1.0f, percent));
-        int fillW = Math.max(2, (int) (sl.sliderWidth * percent));
+        int fillW = Math.max(sl.barHeight, (int) (sl.sliderWidth * percent));
 
-        Module.fillRoundedRect(g, sl.sliderX, sl.barY, fillW, sl.barHeight, 2, accent);
-        Module.fillRoundedRect(g, sl.sliderX + fillW - 2, sl.barY - 3, 4, sl.barHeight + 6, 2, 0xFFFFFFFF);
+        pill(g, sl.sliderX, sl.barY, fillW, sl.barHeight, accent);
+        rr(g, sl.sliderX + fillW - 2, sl.barY - 3, 4, sl.barHeight + 6, 2, 0xFFFFFFFF);
     }
 
     // ---------- Dock ----------
@@ -622,10 +581,17 @@ public class ClickGuiScreen extends Screen {
         int dockX = dockX();
         int dockY = dockY(layout.panelY);
 
-        Module.drawBorderedRoundedRect(g, dockX, dockY, DOCK_WIDTH, DOCK_HEIGHT, DOCK_RADIUS,
+        rrBorder(g, dockX, dockY, DOCK_WIDTH, DOCK_HEIGHT, DOCK_RADIUS,
                 COLOR_DOCK_BG, COLOR_DOCK_BORDER);
 
         Module.Category[] cats = Module.Category.values();
+        SmoothIconRenderer.Icon[] dockIcons = {
+                SmoothIconRenderer.Icon.DOCK_SLIDERS,
+                SmoothIconRenderer.Icon.DOCK_LAYOUT,
+                SmoothIconRenderer.Icon.DOCK_PRESETS,
+                SmoothIconRenderer.Icon.DOCK_CONTRAST
+        };
+
         for (int i = 0; i < 4; i++) {
             int bx = dockX + DOCK_PAD_X + i * (DOCK_BUTTON_SIZE + DOCK_GAP);
             int by = dockY + DOCK_PAD_Y;
@@ -633,40 +599,20 @@ public class ClickGuiScreen extends Screen {
             boolean hovered = mouseX >= bx && mouseX <= bx + DOCK_BUTTON_SIZE
                     && mouseY >= by && mouseY <= by + DOCK_BUTTON_SIZE;
 
+            int iconSize = 16;
+            int ix = bx + (DOCK_BUTTON_SIZE - iconSize) / 2;
+            int iy = by + (DOCK_BUTTON_SIZE - iconSize) / 2;
+
             if (i < 3) {
                 boolean selected = cats[i] == activeCategory && searchQuery.isEmpty();
                 if (selected) {
-                    Module.fillRoundedRect(g, bx, by, DOCK_BUTTON_SIZE, DOCK_BUTTON_SIZE, 6, accent);
+                    rr(g, bx, by, DOCK_BUTTON_SIZE, DOCK_BUTTON_SIZE, 6, accent);
                 }
                 int iconColor = selected ? 0xFFFFFFFF : (hovered ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
-                drawDockCategoryIcon(g, bx + 5, by + 5, i, iconColor);
+                icon(g, dockIcons[i], ix, iy, iconSize, iconColor);
             } else {
-                drawThemeIcon(g, bx + 6, by + 6, hovered ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
+                icon(g, dockIcons[i], ix, iy, iconSize, hovered ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
             }
-        }
-    }
-
-    private void drawDockCategoryIcon(GuiGraphicsExtractor g, int x, int y, int index, int color) {
-        if (index == 0) {
-            g.fill(x, y + 3, x + 14, y + 5, color);
-            g.fill(x + 3, y + 1, x + 6, y + 7, color);
-            g.fill(x, y + 9, x + 14, y + 11, color);
-            g.fill(x + 8, y + 7, x + 11, y + 13, color);
-        } else if (index == 1) {
-            g.fill(x, y + 1, x + 14, y + 2, color);
-            g.fill(x, y + 12, x + 14, y + 13, color);
-            g.fill(x, y + 1, x + 1, y + 13, color);
-            g.fill(x + 13, y + 1, x + 14, y + 13, color);
-            g.fill(x + 4, y + 1, x + 5, y + 13, color);
-            g.fill(x + 9, y + 1, x + 10, y + 13, color);
-        } else {
-            g.fill(x, y + 2, x + 14, y + 3, color);
-            g.fill(x, y + 12, x + 14, y + 13, color);
-            g.fill(x, y + 2, x + 1, y + 13, color);
-            g.fill(x + 13, y + 2, x + 14, y + 13, color);
-            g.fill(x, y + 5, x + 14, y + 6, color);
-            g.fill(x + 3, y, x + 4, y + 4, color);
-            g.fill(x + 10, y, x + 11, y + 4, color);
         }
     }
 
