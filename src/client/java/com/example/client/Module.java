@@ -5,6 +5,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 public abstract class Module {
 
@@ -56,6 +57,112 @@ public abstract class Module {
 
     public String getKeyBind() { return keyBind; }
     public void setKeyBind(String keyBind) { this.keyBind = keyBind; }
+
+    // ==========================================
+    // Настройки
+    // ==========================================
+
+    private final List<Setting> settings = new ArrayList<>();
+
+    public List<Setting> getSettings() { return settings; }
+
+    protected <T extends Setting> T add(T setting) {
+        settings.add(setting);
+        return setting;
+    }
+
+    public static abstract class Setting {
+        public final String name;
+        private BooleanSupplier visibility = () -> true;
+
+        protected Setting(String name) { this.name = name; }
+
+        public boolean isVisible() { return visibility.getAsBoolean(); }
+        public void visibleWhen(BooleanSupplier condition) { visibility = condition; }
+    }
+
+    public static final class ModeSetting extends Setting {
+        private final String[] options;
+        private int index;
+
+        public ModeSetting(String name, String... options) {
+            super(name);
+            this.options = options;
+        }
+
+        public String get() { return options[index]; }
+        public boolean is(String option) { return get().equals(option); }
+        public void cycle(int step) { index = Math.floorMod(index + step, options.length); }
+    }
+
+    public static final class SliderSetting extends Setting {
+        public final float min;
+        public final float max;
+        private float value;
+
+        public SliderSetting(String name, float min, float max, float value) {
+            super(name);
+            this.min = min;
+            this.max = max;
+            this.value = value;
+        }
+
+        public float get() { return value; }
+        public float percent() { return (value - min) / (max - min); }
+        public void setPercent(float t) { value = min + (max - min) * Math.max(0.0f, Math.min(1.0f, t)); }
+    }
+
+    public static final class ColorSetting extends Setting {
+        public boolean expanded;
+        private int rgb;
+
+        public ColorSetting(String name, int rgb) {
+            super(name);
+            this.rgb = rgb & 0xFFFFFF;
+        }
+
+        public int get() { return rgb; }
+        public void set(int value) { rgb = value & 0xFFFFFF; }
+        public int channel(int i) { return (rgb >> (16 - i * 8)) & 0xFF; }
+
+        public void setChannel(int i, int v) {
+            int shift = 16 - i * 8;
+            rgb = (rgb & ~(0xFF << shift)) | (Math.max(0, Math.min(255, v)) << shift);
+        }
+    }
+
+    public final class Palette {
+        private final ModeSetting mode;
+        private final ColorSetting primary;
+        private final ColorSetting secondary;
+        private final SliderSetting glow;
+
+        public Palette(int first, int second) {
+            mode = add(new ModeSetting("Color Mode", "Static", "Gradient", "Astolfo", "Rainbow", "Pulse"));
+            primary = add(new ColorSetting("Color", first));
+            secondary = add(new ColorSetting("Second Color", second));
+            glow = add(new SliderSetting("Glow Alpha", 0.1f, 1.0f, 0.75f));
+            primary.visibleWhen(() -> !mode.is("Astolfo") && !mode.is("Rainbow"));
+            secondary.visibleWhen(() -> mode.is("Gradient"));
+        }
+
+        /** ARGB; phase 0..1 бесшовно замыкается по кругу. */
+        public int color(float phase, float alpha) {
+            double time = (System.currentTimeMillis() % 1_200_000L) / 1000.0;
+            float flow = (float) ((phase + time * 0.25) % 1.0);
+            float wave = (float) (0.5 - 0.5 * Math.cos(flow * Math.PI * 2));
+            float a = alpha * glow.get();
+            int rgb = switch (mode.get()) {
+                case "Gradient" -> lerpColor(primary.get(), secondary.get(), wave);
+                case "Astolfo" -> java.awt.Color.HSBtoRGB(0.52f + 0.4f * wave, 0.55f, 1.0f);
+                case "Rainbow" -> java.awt.Color.HSBtoRGB(flow, 0.75f, 1.0f);
+                default -> primary.get();
+            };
+            if (mode.is("Pulse")) a *= (float) (0.65 + 0.35 * Math.sin(time * 4.0));
+            int ai = (int) (Math.max(0.0f, Math.min(1.0f, a)) * 255);
+            return (ai << 24) | (rgb & 0xFFFFFF);
+        }
+    }
 
     public void onTick() {}
 
