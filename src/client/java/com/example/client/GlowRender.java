@@ -8,6 +8,7 @@ import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -37,10 +38,24 @@ public final class GlowRender {
     private final VertexConsumer buffer;
     private final Vec3 camera;
 
-    private GlowRender(PoseStack.Pose pose, VertexConsumer buffer, Vec3 camera) {
+    /** null — перспектива из начала координат; иначе фиксированный взгляд (инвентарь). */
+    private final Vec3 view;
+
+    private GlowRender(PoseStack.Pose pose, VertexConsumer buffer, Vec3 camera, Vec3 view) {
         this.pose = pose;
         this.buffer = buffer;
         this.camera = camera;
+        this.view = view;
+    }
+
+    /** Геометрия, точки которой уже переведены в пространство камеры. */
+    public static void submit(SubmitNodeCollector collector, Vec3 view, Consumer<GlowRender> frame) {
+        collector.submitCustomGeometry(new PoseStack(), TYPE,
+                (pose, buffer) -> frame.accept(new GlowRender(pose, buffer, Vec3.ZERO, view)));
+    }
+
+    private Vec3 eye(Vec3 point) {
+        return view != null ? view : point;
     }
 
     public static void register(Module module, Consumer<GlowRender> frame) {
@@ -49,7 +64,7 @@ public final class GlowRender {
             if (!module.isEnabled() || mc.player == null || mc.level == null) return;
             Vec3 camera = context.levelState().cameraRenderState.pos;
             context.submitNodeCollector().submitCustomGeometry(context.poseStack(), TYPE,
-                    (pose, buffer) -> frame.accept(new GlowRender(pose, buffer, camera)));
+                    (pose, buffer) -> frame.accept(new GlowRender(pose, buffer, camera, null)));
         });
     }
 
@@ -83,7 +98,7 @@ public final class GlowRender {
         Vec3 prevB = null;
         for (int i = 0; i < points.length; i++) {
             Vec3 dir = points[Math.min(i + 1, points.length - 1)].subtract(points[Math.max(i - 1, 0)]);
-            Vec3 side = dir.cross(points[i]).normalize().scale(widths[i]);
+            Vec3 side = dir.cross(eye(points[i])).normalize().scale(widths[i]);
             Vec3 a = points[i].subtract(side);
             Vec3 b = points[i].add(side);
             if (i > 0) {
@@ -110,7 +125,7 @@ public final class GlowRender {
     }
 
     public void orb(Vec3 center, float radius, int color) {
-        Vec3 forward = center.normalize();
+        Vec3 forward = eye(center).normalize();
         Vec3 right = forward.cross(UP);
         right = right.lengthSqr() < 1.0e-6 ? new Vec3(1, 0, 0) : right.normalize();
         Vec3 up = right.cross(forward).normalize();
@@ -132,7 +147,7 @@ public final class GlowRender {
 
     /** Четырёхконечная искра. */
     public void star(Vec3 center, float size, float rotation, int color) {
-        Vec3 forward = center.normalize();
+        Vec3 forward = eye(center).normalize();
         Vec3 right = forward.cross(UP);
         right = right.lengthSqr() < 1.0e-6 ? new Vec3(1, 0, 0) : right.normalize();
         Vec3 up = right.cross(forward).normalize();
