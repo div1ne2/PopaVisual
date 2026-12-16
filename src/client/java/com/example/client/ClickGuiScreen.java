@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.DoubleConsumer;
 
 public class ClickGuiScreen extends Screen {
 
@@ -80,6 +81,14 @@ public class ClickGuiScreen extends Screen {
     private static final int COLOR_DOCK_BORDER    = 0x18FFFFFF;
     private static final int COLOR_SUN            = 0xFFE68A3E;
 
+    private static final int MODE_ROW_HEIGHT = 24;
+    private static final int COLOR_ROW_HEIGHT = 36;
+    private static final int CHANNEL_ROW_HEIGHT = 16;
+
+    private static final int[] COLOR_PRESETS = {
+            0x7B61FF, 0x3B82F6, 0x38E0FF, 0x2DD4BF, 0x6EF06E, 0xFFC14D, 0xFF4D6D, 0xFFFFFF
+    };
+
     public static final int[] ACCENT_COLORS = {
             0xFF7B4DFF,
             0xFF3B82F6,
@@ -102,6 +111,12 @@ public class ClickGuiScreen extends Screen {
     private boolean searchSelectAll = false;
 
     private DraggingSlider draggingSlider = null;
+
+    private DoubleConsumer draggingSetting = null;
+    private int settingDragX;
+    private int settingDragWidth;
+
+    private record SettingRow(Module.Setting setting, int x, int y, int width) {}
 
     private static class DraggingSlider {
         final ViewModel module;
@@ -169,6 +184,7 @@ public class ClickGuiScreen extends Screen {
         final int contentBottom;
         final List<CardLayout> cards = new ArrayList<>();
         final List<SliderRowLayout> sliders = new ArrayList<>();
+        final List<SettingRow> rows = new ArrayList<>();
         final int maxScroll;
         final int clampedScroll;
 
@@ -317,6 +333,13 @@ public class ClickGuiScreen extends Screen {
                                 vm, offHandTab, s, sliderX, rowY, sliderWidth, barY, 4
                         ));
                     }
+                } else {
+                    int rowY = settingsY + 6;
+                    for (Module.Setting setting : m.getSettings()) {
+                        if (!setting.isVisible()) continue;
+                        snapshot.rows.add(new SettingRow(setting, cardX + 14, rowY, columnWidth - 28));
+                        rowY += rowHeight(setting);
+                    }
                 }
                 colY[col] += getSettingsHeight(m);
             }
@@ -345,7 +368,117 @@ public class ClickGuiScreen extends Screen {
         if (m instanceof ViewModel) {
             return 6 + TAB_HEIGHT + 6 + VIEWMODEL_SLIDER_COUNT * SLIDER_ROW_HEIGHT + 10;
         }
-        return 28;
+        if (m.getSettings().isEmpty()) return 28;
+        int height = 14;
+        for (Module.Setting setting : m.getSettings()) {
+            if (setting.isVisible()) height += rowHeight(setting);
+        }
+        return height;
+    }
+
+    private static int rowHeight(Module.Setting setting) {
+        if (setting instanceof Module.ModeSetting) return MODE_ROW_HEIGHT;
+        if (setting instanceof Module.ColorSetting color) {
+            return COLOR_ROW_HEIGHT + (color.expanded ? 3 * CHANNEL_ROW_HEIGHT : 0);
+        }
+        return SLIDER_ROW_HEIGHT;
+    }
+
+    // ---------- Настройки модулей ----------
+
+    private void drawSettingRow(GuiGraphicsExtractor g, SettingRow row, int accent) {
+        int x = row.x();
+        int y = row.y();
+        int w = row.width();
+
+        if (row.setting() instanceof Module.ModeSetting mode) {
+            text(g, mode.name, x, y + 7, COLOR_TEXT_MUTED);
+            int boxW = 104;
+            int boxX = x + w - boxW;
+            rr(g, boxX, y + 2, boxW, 18, 6, COLOR_TAB_ACTIVE);
+            text(g, "<", boxX + 7, y + 7, COLOR_TEXT_MUTED);
+            text(g, ">", boxX + boxW - 7 - tw(">"), y + 7, COLOR_TEXT_MUTED);
+            textC(g, mode.get(), boxX + boxW / 2.0f, y + 7, COLOR_TEXT_ACTIVE);
+        } else if (row.setting() instanceof Module.SliderSetting slider) {
+            text(g, slider.name, x, y + 2, COLOR_TEXT_MUTED);
+            String value = String.format(Locale.ROOT, "%.2f", slider.get());
+            text(g, value, x + w - tw(value), y + 2, COLOR_TEXT_ACTIVE);
+            drawBar(g, x, y + 14, w, slider.percent(), accent);
+        } else if (row.setting() instanceof Module.ColorSetting color) {
+            text(g, color.name, x, y + 3, COLOR_TEXT_MUTED);
+            String label = color.expanded ? "RGB -" : "RGB +";
+            text(g, label, x + w - 18 - tw(label), y + 3, COLOR_TEXT_HOVER);
+            rr(g, x + w - 12, y + 1, 12, 12, 4, 0xFF000000 | color.get());
+
+            int step = w / COLOR_PRESETS.length;
+            for (int i = 0; i < COLOR_PRESETS.length; i++) {
+                int px = x + i * step + (step - 12) / 2;
+                if (color.get() == COLOR_PRESETS[i]) dot(g, px - 2, y + 18, 16, 0xFFFFFFFF);
+                dot(g, px, y + 20, 12, 0xFF000000 | COLOR_PRESETS[i]);
+            }
+
+            if (color.expanded) {
+                String[] names = {"R", "G", "B"};
+                int[] tints = {0xFFFF5C6C, 0xFF5CE08A, 0xFF5C9CFF};
+                for (int i = 0; i < 3; i++) {
+                    int cy = y + COLOR_ROW_HEIGHT + i * CHANNEL_ROW_HEIGHT;
+                    text(g, names[i], x, cy + 2, COLOR_TEXT_MUTED);
+                    String value = Integer.toString(color.channel(i));
+                    text(g, value, x + w - tw(value), cy + 2, COLOR_TEXT_ACTIVE);
+                    drawBar(g, x + 14, cy + 4, w - 40, color.channel(i) / 255.0f, tints[i]);
+                }
+            }
+        }
+    }
+
+    private void drawBar(GuiGraphicsExtractor g, int x, int y, int w, float percent, int color) {
+        pill(g, x, y, w, 4, COLOR_SLIDER_TRACK);
+        int fill = Math.max(4, (int) (w * percent));
+        pill(g, x, y, fill, 4, color);
+        rr(g, x + fill - 2, y - 3, 4, 10, 2, 0xFFFFFFFF);
+    }
+
+    private boolean clickSettingRow(SettingRow row, int mouseX, int mouseY, int button) {
+        int x = row.x();
+        int y = row.y();
+        int w = row.width();
+        if (mouseX < x || mouseX > x + w || mouseY < y || mouseY >= y + rowHeight(row.setting())) {
+            return false;
+        }
+        boolean left = button == InputConstants.MOUSE_BUTTON_LEFT;
+
+        if (row.setting() instanceof Module.ModeSetting mode) {
+            if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
+                mode.cycle(-1);
+            } else if (left) {
+                boolean back = mouseX >= x + w - 104 && mouseX < x + w - 80;
+                mode.cycle(back ? -1 : 1);
+            }
+        } else if (left && row.setting() instanceof Module.SliderSetting slider) {
+            startSettingDrag(x, w, mouseX, t -> slider.setPercent((float) t));
+        } else if (left && row.setting() instanceof Module.ColorSetting color) {
+            if (mouseY < y + 16) {
+                color.expanded = !color.expanded;
+            } else if (mouseY < y + COLOR_ROW_HEIGHT) {
+                int index = (mouseX - x) / (w / COLOR_PRESETS.length);
+                if (index < COLOR_PRESETS.length) color.set(COLOR_PRESETS[index]);
+            } else {
+                int channel = Math.min(2, (mouseY - y - COLOR_ROW_HEIGHT) / CHANNEL_ROW_HEIGHT);
+                startSettingDrag(x + 14, w - 40, mouseX, t -> color.setChannel(channel, (int) Math.round(t * 255)));
+            }
+        }
+        return true;
+    }
+
+    private void startSettingDrag(int x, int width, double mouseX, DoubleConsumer setter) {
+        draggingSetting = setter;
+        settingDragX = x;
+        settingDragWidth = width;
+        updateSettingDrag(mouseX);
+    }
+
+    private void updateSettingDrag(double mouseX) {
+        draggingSetting.accept(Math.max(0.0, Math.min(1.0, (mouseX - settingDragX) / settingDragWidth)));
     }
 
     // ---------- Поиск ----------
@@ -462,12 +595,18 @@ public class ClickGuiScreen extends Screen {
                 if (!card.expanded) continue;
                 if (card.module instanceof ViewModel vm) {
                     drawViewModelContainerOnce(graphics, card, vm);
-                } else {
+                } else if (card.module.getSettings().isEmpty()) {
                     drawEmptySettings(graphics, card);
+                } else {
+                    rr(graphics, card.x + 4, card.y + card.height, card.width - 8,
+                            getSettingsHeight(card.module) - 2, 8, COLOR_SETTINGS_BG);
                 }
             }
             for (SliderRowLayout sl : layout.sliders) {
                 drawViewModelSliderOnly(graphics, sl, accent);
+            }
+            for (SettingRow row : layout.rows) {
+                drawSettingRow(graphics, row, accent);
             }
         }
 
@@ -833,6 +972,10 @@ public class ClickGuiScreen extends Screen {
             }
         }
 
+        for (SettingRow row : layout.rows) {
+            if (clickSettingRow(row, mouseX, mouseY, button)) return true;
+        }
+
         for (CardLayout card : layout.cards) {
             if (mouseX >= card.x && mouseX <= card.x + card.width
                     && mouseY >= card.y && mouseY <= card.y + card.height) {
@@ -872,6 +1015,10 @@ public class ClickGuiScreen extends Screen {
             updateSlider(draggingSlider, event.x());
             return true;
         }
+        if (draggingSetting != null) {
+            updateSettingDrag(event.x());
+            return true;
+        }
         return super.mouseDragged(event, dragX, dragY);
     }
 
@@ -882,6 +1029,10 @@ public class ClickGuiScreen extends Screen {
         }
         if (draggingSlider != null) {
             draggingSlider = null;
+            return true;
+        }
+        if (draggingSetting != null) {
+            draggingSetting = null;
             return true;
         }
         return super.mouseReleased(event);
