@@ -13,6 +13,7 @@ public class ModuleManager {
         MODULES.add(new Trails());
         MODULES.add(new TargetESP());
         MODULES.add(new ViewModel());
+        MODULES.add(new Cosmetics());
         // HUD
         MODULES.add(new WatermarkHUD());
         MODULES.add(new TargetHUD());
