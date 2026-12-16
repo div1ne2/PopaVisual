@@ -12,31 +12,30 @@ public class ActiveModulesHUD extends Module {
     private int x = 130;
     private int y = 40;
 
-    private static final int WIDTH = 148;
+    private static final int MIN_WIDTH = 148;
     private static final int HEADER_H = 22;
-    private static final int ROW_H = 16;
+    private static final int ROW_H = 14;
 
-    private static final int CARD_BG      = 0xCC13111A;
-    private static final int CARD_BORDER  = 0x22FFFFFF;
-    private static final int HEADER_SEP   = 0x18FFFFFF;
-    private static final int TEXT_WHITE   = 0xFFFFFFFF;
-    private static final int TEXT_HEADER  = 0xFFD0D4E2;
-    private static final int ICON_CYAN    = 0xFF38BDF8;
-    private static final int BADGE_BG     = 0xFF1F1C2C;
-    private static final int BADGE_TEXT   = 0xFFB8C0D8;
+    private static final int CARD_BG     = 0xD90F0F14;
+    private static final int CARD_BORDER = 0x408B80C0;
+    private static final int ACCENT      = 0xFF7B61FF;
+    private static final int SEPARATOR   = 0x20FFFFFF;
+    private static final int TEXT_WHITE  = 0xFFFFFFFF;
+    private static final int TEXT_MUTED  = 0xFF8B8D9B;
 
+    private int lastWidth = MIN_WIDTH;
     private int lastHeight = HEADER_H;
 
     private final List<Module> active = new ArrayList<>();
     private long lastMask = -1;
-    private int badgeW = -1;
+    private int statusW = 0;
 
     public ActiveModulesHUD() {
         super("ActiveModulesHUD");
         setEnabled(true);
     }
 
-    private void refreshActive() {
+    private void refreshActive(Minecraft mc) {
         long mask = ModuleManager.MODULES.size();
         int i = 0;
         for (Module m : ModuleManager.MODULES) {
@@ -45,9 +44,14 @@ public class ActiveModulesHUD extends Module {
         }
         if (mask == lastMask) return;
         lastMask = mask;
+        statusW = FontHelper.textWidth(mc.font, "on");
+        lastWidth = MIN_WIDTH;
         active.clear();
         for (Module m : ModuleManager.MODULES) {
-            if (m != this && m.isEnabled()) active.add(m);
+            if (m != this && m.isEnabled()) {
+                active.add(m);
+                lastWidth = Math.max(lastWidth, FontHelper.textWidth(mc.font, m.getName()) + statusW + 38);
+            }
         }
         lastHeight = HEADER_H + Math.max(1, active.size()) * ROW_H + 6;
     }
@@ -57,30 +61,24 @@ public class ActiveModulesHUD extends Module {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.gui.hud.isHidden()) return;
 
-        refreshActive();
-        if (badgeW < 0) badgeW = FontHelper.textWidth(mc.font, "On") + 8;
+        refreshActive(mc);
 
-        drawBorderedRoundedRect(g, x, y, WIDTH, lastHeight, 7, CARD_BG, CARD_BORDER);
+        SmoothIconRenderer.borderedRoundedRect(g, x, y, lastWidth, lastHeight, 8, CARD_BG, CARD_BORDER);
 
-        FontHelper.drawText(g, mc.font, "Active modules", x + 8, y + 7, TEXT_HEADER, false);
-        drawIconShard(g, x + WIDTH - 20, y + 5, ICON_CYAN);
-        g.fill(x + 6, y + HEADER_H - 1, x + WIDTH - 6, y + HEADER_H, HEADER_SEP);
+        SmoothIconRenderer.icon(g, SmoothIconRenderer.Icon.DOCK_LAYOUT, x + 8, y + 6, 10, ACCENT);
+        FontHelper.drawText(g, mc.font, "Active modules", x + 23, y + 7, TEXT_WHITE, false);
+        g.fill(x + 8, y + HEADER_H - 1, x + lastWidth - 8, y + HEADER_H, SEPARATOR);
 
-        int ry = y + HEADER_H + 4;
+        int ry = y + HEADER_H + 3;
         if (active.isEmpty()) {
-            FontHelper.drawText(g, mc.font, "None", x + 14, ry + 2, 0xFF6E7488, false);
+            FontHelper.drawText(g, mc.font, "None", x + 9, ry + 3, TEXT_MUTED, false);
             return;
         }
 
-        int bx = x + WIDTH - badgeW - 8;
         for (int i = 0, n = active.size(); i < n; i++) {
-            Module m = active.get(i);
-            g.fill(x + 8, ry + 4, x + 12, ry + 8, ICON_CYAN);
-            FontHelper.drawText(g, mc.font, m.getName(), x + 18, ry + 2, TEXT_WHITE, false);
-
-            fillRoundedRect(g, bx, ry, badgeW, 12, 3, BADGE_BG);
-            FontHelper.drawCentered(g, mc.font, "On", bx + badgeW / 2.0f, ry + 2, BADGE_TEXT, false);
-
+            SmoothIconRenderer.circle(g, x + 10, ry + 4, 4, ACCENT);
+            FontHelper.drawText(g, mc.font, active.get(i).getName(), x + 19, ry + 3, TEXT_WHITE, false);
+            FontHelper.drawText(g, mc.font, "on", x + lastWidth - statusW - 9, ry + 3, TEXT_MUTED, false);
             ry += ROW_H;
         }
     }
@@ -88,6 +86,6 @@ public class ActiveModulesHUD extends Module {
     @Override public int getX() { return x; }
     @Override public int getY() { return y; }
     @Override public void setPosition(int x, int y) { this.x = x; this.y = y; }
-    @Override public int getWidth() { return WIDTH; }
+    @Override public int getWidth() { return lastWidth; }
     @Override public int getHeight() { return lastHeight; }
 }
