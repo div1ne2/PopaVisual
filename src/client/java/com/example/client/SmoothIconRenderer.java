@@ -1,6 +1,8 @@
 package com.example.client;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -10,6 +12,7 @@ import net.minecraft.resources.Identifier;
 import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 
 public final class SmoothIconRenderer {
 
@@ -225,11 +228,16 @@ public final class SmoothIconRenderer {
             }
         }
 
-        DynamicTexture texture = new DynamicTexture(() -> id.toString(), image);
-        texture.setFilter(true, false);
-        texture.upload();
+        DynamicTexture texture = new LinearTexture(() -> id.toString(), image);
         Minecraft.getInstance().getTextureManager().register(id, texture);
         return id;
+    }
+
+    private static final class LinearTexture extends DynamicTexture {
+        private LinearTexture(Supplier<String> label, NativeImage image) {
+            super(label, image);
+            this.sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+        }
     }
 
     // =====================================================================
