@@ -49,6 +49,13 @@ public class ClickGuiScreen extends Screen {
     private static final int DOCK_RADIUS = 8;
     private static final int DOCK_OVERLAP = 17;
 
+    private static final int SEARCH_X = 226;
+    private static final int SEARCH_Y = 18;
+    private static final int SEARCH_WIDTH = 156;
+    private static final int SEARCH_HEIGHT = 24;
+    private static final int SEARCH_PAD = 10;
+    private static final int SEARCH_MAX_LENGTH = 32;
+
     private static final int COLOR_PANEL_BG       = 0xF2121117;
     private static final int COLOR_SEPARATOR      = 0x14FFFFFF;
     private static final int COLOR_CARD_ACTIVE    = 0xFF1D1A29;
@@ -92,6 +99,7 @@ public class ClickGuiScreen extends Screen {
 
     private boolean searchFocused = false;
     private String searchQuery = "";
+    private boolean searchSelectAll = false;
 
     private DraggingSlider draggingSlider = null;
 
@@ -340,12 +348,76 @@ public class ClickGuiScreen extends Screen {
         return 28;
     }
 
-    private String searchDisplayText() {
-        boolean blink = (System.currentTimeMillis() / 500L) % 2L == 0L;
-        if (searchQuery.isEmpty()) {
-            return "Search modules..." + (searchFocused && blink ? "|" : "");
+    // ---------- Поиск ----------
+
+    private void setSearchFocused(boolean focused) {
+        searchSelectAll = false;
+        if (searchFocused == focused) return;
+        searchFocused = focused;
+        // 26.3 (SDL3): без этого игра не присылает charTyped
+        if (focused) {
+            Minecraft.getInstance().textInputManager().startTextInput(this);
+        } else {
+            Minecraft.getInstance().textInputManager().stopTextInput(this);
         }
-        return searchQuery + (searchFocused && blink ? "|" : "");
+    }
+
+    private void setSearchQuery(String query) {
+        searchQuery = query;
+        searchSelectAll = false;
+        scrollY = 0;
+    }
+
+    private void insertSearchText(String input) {
+        StringBuilder result = new StringBuilder(searchSelectAll ? "" : searchQuery);
+        input.codePoints()
+                .filter(cp -> cp >= 32 && cp != 127)
+                .forEach(cp -> {
+                    if (result.length() + Character.charCount(cp) <= SEARCH_MAX_LENGTH) {
+                        result.appendCodePoint(cp);
+                    }
+                });
+        setSearchQuery(result.toString());
+    }
+
+    private boolean isOverSearch(int mouseX, int mouseY, int panelX, int panelY) {
+        int boxX = panelX + SEARCH_X;
+        int boxY = panelY + SEARCH_Y;
+        boolean overBox = mouseX >= boxX && mouseX <= boxX + SEARCH_WIDTH
+                && mouseY >= boxY && mouseY <= boxY + SEARCH_HEIGHT;
+        int iconX = panelX + PANEL_WIDTH - 22 - 92;
+        return overBox || iconHover(mouseX, mouseY, iconX, panelY);
+    }
+
+    private void drawSearchField(GuiGraphicsExtractor g, int panelX, int panelY, int accent) {
+        int boxX = panelX + SEARCH_X;
+        int boxY = panelY + SEARCH_Y;
+        rr(g, boxX, boxY, SEARCH_WIDTH, SEARCH_HEIGHT, 7, COLOR_SEARCH_BG);
+
+        int textX = boxX + SEARCH_PAD;
+        int textY = boxY + 8;
+
+        // Длинный запрос: показываем конец строки, чтобы курсор не выходил за поле
+        String visible = searchQuery;
+        while (!visible.isEmpty() && tw(visible) > SEARCH_WIDTH - SEARCH_PAD * 2 - 2) {
+            visible = visible.substring(Character.charCount(visible.codePointAt(0)));
+        }
+
+        if (searchQuery.isEmpty()) {
+            int hintX = searchFocused ? textX + 3 : textX;
+            text(g, "Search modules...", hintX, textY, COLOR_TEXT_MUTED);
+        } else {
+            if (searchSelectAll) {
+                g.fill(textX - 1, textY - 2, textX + tw(visible) + 1, textY + 10,
+                        (accent & 0x00FFFFFF) | 0x80000000);
+            }
+            text(g, visible, textX, textY, COLOR_TEXT_ACTIVE);
+        }
+
+        if (searchFocused && (System.currentTimeMillis() / 500L) % 2L == 0L) {
+            int cursorX = textX + tw(visible);
+            g.fill(cursorX, textY - 1, cursorX + 1, textY + 9, COLOR_TEXT_ACTIVE);
+        }
     }
 
     private void toggleAllSettings() {
@@ -416,26 +488,20 @@ public class ClickGuiScreen extends Screen {
 
         icon(g, SmoothIconRenderer.Icon.PULSE_LOGO, x + 21, y + 20, 20, accent);
 
-        if (searchFocused || !searchQuery.isEmpty()) {
-            int boxX = x + 54;
-            int boxY = y + 18;
-            rr(g, boxX, boxY, 220, 24, 7, COLOR_SEARCH_BG);
-            int color = searchQuery.isEmpty() ? COLOR_TEXT_MUTED : COLOR_TEXT_ACTIVE;
-            text(g, searchDisplayText(), boxX + 10, boxY + 8, color);
-        } else {
-            int tabX = x + 56;
-            int textY = y + (HEADER_HEIGHT - 8) / 2;
-            for (Module.Category cat : Module.Category.values()) {
-                String label = cat.getDisplayName();
-                int w = tw(label);
-                boolean active = cat == activeCategory;
-                boolean hovered = mouseX >= tabX - 4 && mouseX <= tabX + w + 4
-                        && mouseY >= y + 8 && mouseY <= y + HEADER_HEIGHT - 8;
-                int color = active ? COLOR_TEXT_ACTIVE : (hovered ? COLOR_TEXT_HOVER : COLOR_TEXT_MUTED);
-                text(g, label, tabX, textY, color);
-                tabX += w + 22;
-            }
+        int tabX = x + 56;
+        int textY = y + (HEADER_HEIGHT - 8) / 2;
+        for (Module.Category cat : Module.Category.values()) {
+            String label = cat.getDisplayName();
+            int w = tw(label);
+            boolean active = cat == activeCategory && searchQuery.isEmpty();
+            boolean hovered = mouseX >= tabX - 4 && mouseX <= tabX + w + 4
+                    && mouseY >= y + 8 && mouseY <= y + HEADER_HEIGHT - 8;
+            int color = active ? COLOR_TEXT_ACTIVE : (hovered ? COLOR_TEXT_HOVER : COLOR_TEXT_MUTED);
+            text(g, label, tabX, textY, color);
+            tabX += w + 22;
         }
+
+        drawSearchField(g, x, y, accent);
 
         int rightX = x + PANEL_WIDTH - 22;
         int iconY = y + 24;
@@ -665,8 +731,14 @@ public class ClickGuiScreen extends Screen {
         boolean insideDock = mouseX >= dockX && mouseX <= dockX + DOCK_WIDTH
                 && mouseY >= dockY && mouseY <= dockY + DOCK_HEIGHT;
 
+        if (left && isOverSearch(mouseX, mouseY, panelX, panelY)) {
+            setSearchFocused(true);
+            searchSelectAll = false;
+            return true;
+        }
+        setSearchFocused(false);
+
         if (insideDock) {
-            searchFocused = false;
             if (left) {
                 Module.Category[] cats = Module.Category.values();
                 for (int i = 0; i < 4; i++) {
@@ -676,8 +748,7 @@ public class ClickGuiScreen extends Screen {
                             && mouseY >= by && mouseY <= by + DOCK_BUTTON_SIZE) {
                         if (i < 3) {
                             activeCategory = cats[i];
-                            searchQuery = "";
-                            scrollY = 0;
+                            setSearchQuery("");
                         } else {
                             themeIndex = (themeIndex + 1) % ACCENT_COLORS.length;
                         }
@@ -692,29 +763,13 @@ public class ClickGuiScreen extends Screen {
             if (HudDragManager.onMouseClicked(event.x(), event.y(), event.button())) {
                 return true;
             }
-            searchFocused = false;
             return super.mouseClicked(event, doubleClick);
         }
 
         if (mouseY >= panelY && mouseY <= panelY + HEADER_HEIGHT) {
             int rightX = panelX + PANEL_WIDTH - 22;
             int themeX = rightX - 120;
-            int searchX = rightX - 92;
             int settingsX = rightX - 64;
-
-            if (left && iconHover(mouseX, mouseY, searchX, panelY)) {
-                searchFocused = true;
-                return true;
-            }
-
-            boolean clickedSearchBox = left
-                    && (searchFocused || !searchQuery.isEmpty())
-                    && mouseX >= panelX + 54 && mouseX <= panelX + 274
-                    && mouseY >= panelY + 12 && mouseY <= panelY + 48;
-            if (clickedSearchBox) {
-                searchFocused = true;
-                return true;
-            }
 
             if (left && iconHover(mouseX, mouseY, themeX, panelY)) {
                 themeIndex = (themeIndex + 1) % ACCENT_COLORS.length;
@@ -726,30 +781,26 @@ public class ClickGuiScreen extends Screen {
                 return true;
             }
 
-            if (left && !searchFocused && searchQuery.isEmpty()) {
+            if (left) {
                 int tabX = panelX + 56;
                 for (Module.Category cat : Module.Category.values()) {
                     int w = tw(cat.getDisplayName());
                     if (mouseX >= tabX - 4 && mouseX <= tabX + w + 4) {
                         activeCategory = cat;
-                        scrollY = 0;
+                        setSearchQuery("");
                         return true;
                     }
                     tabX += w + 22;
                 }
             }
 
-            searchFocused = false;
             return super.mouseClicked(event, doubleClick);
         }
 
         if (mouseX < layout.contentLeft - 2 || mouseX > layout.contentRight + 2
                 || mouseY < layout.contentTop - 2 || mouseY > layout.contentBottom + 2) {
-            searchFocused = false;
             return super.mouseClicked(event, doubleClick);
         }
-
-        searchFocused = false;
 
         for (CardLayout card : layout.cards) {
             if (!card.expanded) continue;
@@ -849,52 +900,57 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean charTyped(CharacterEvent event) {
-        int codePoint = event.codepoint();
-        if (codePoint >= 32 && codePoint != 127) {
-            searchFocused = true;
-            if (searchQuery.length() < 32) {
-                searchQuery += Character.toString(codePoint);
-                scrollY = 0;
-            }
-            return true;
+        if (!searchFocused) {
+            return super.charTyped(event);
         }
-        return super.charTyped(event);
+        insertSearchText(Character.toString(event.codepoint()));
+        return true;
     }
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        int key = event.key();
-
-        if (searchFocused || !searchQuery.isEmpty()) {
-            if (key == InputConstants.KEY_BACKSPACE) {
-                if (!searchQuery.isEmpty()) {
-                    searchQuery = searchQuery.substring(0, searchQuery.length() - 1);
-                    scrollY = 0;
-                }
-                return true;
-            }
-            if (key == InputConstants.KEY_RETURN) {
-                searchFocused = false;
-                return true;
-            }
-            if (key == InputConstants.KEY_ESCAPE) {
-                if (!searchQuery.isEmpty()) {
-                    searchQuery = "";
-                    searchFocused = false;
-                    scrollY = 0;
-                    return true;
-                }
-                searchFocused = false;
-                return super.keyPressed(event);
-            }
+        if (!searchFocused) {
+            return super.keyPressed(event);
         }
 
+        if (event.isEscape()) {
+            if (!searchQuery.isEmpty()) {
+                setSearchQuery("");
+                return true;
+            }
+            setSearchFocused(false);
+            return super.keyPressed(event);
+        }
+        if (event.isConfirmation()) {
+            setSearchFocused(false);
+            return true;
+        }
+        if (event.isSelectAll()) {
+            searchSelectAll = !searchQuery.isEmpty();
+            return true;
+        }
+        if (event.isPaste()) {
+            String clipboard = Minecraft.getInstance().keyboardHandler.getClipboard();
+            if (!clipboard.isEmpty()) {
+                insertSearchText(clipboard);
+            }
+            return true;
+        }
+        if (event.key() == InputConstants.KEY_BACKSPACE) {
+            if (searchSelectAll) {
+                setSearchQuery("");
+            } else if (!searchQuery.isEmpty()) {
+                int end = searchQuery.offsetByCodePoints(searchQuery.length(), -1);
+                setSearchQuery(searchQuery.substring(0, end));
+            }
+            return true;
+        }
         return super.keyPressed(event);
     }
 
     @Override
     public void onClose() {
-        searchFocused = false;
+        setSearchFocused(false);
         super.onClose();
     }
 
