@@ -35,6 +35,7 @@ public class ExampleModClient implements ClientModInitializer {
 
         ModuleManager.init();
         HudDragManager.load();
+        CosmeticsFeatureRenderer.register();
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (openGuiKey.consumeClick()) {
