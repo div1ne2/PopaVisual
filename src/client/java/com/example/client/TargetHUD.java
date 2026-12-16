@@ -8,134 +8,41 @@ import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.world.entity.LivingEntity;
 
-import java.util.ArrayList;
-import java.util.List;
-
 public class TargetHUD extends Module {
 
     private int x = 160;
     private int y = 120;
 
-    public static final int WIDTH = 150;
-    public static final int HEIGHT = 42;
+    public static final int WIDTH = 170;
+    public static final int HEIGHT = 52;
 
-    private static final int CARD_BG     = 0xCC13111A;
-    private static final int CARD_BORDER = 0x22FFFFFF;
-    private static final int AVATAR_BG   = 0xFF1F1C2C;
+    private static final int CARD_BG     = 0xD90F0F14;
+    private static final int CARD_BORDER = 0x408B80C0;
+    private static final int CORNER_MASK = 0xFF0F0F14;
+    private static final int AVATAR_BG   = 0xFF1B1A24;
+    private static final int ACCENT      = 0xFF7B61FF;
+    private static final int BAR_TRACK   = 0xFF22212E;
     private static final int TEXT_WHITE  = 0xFFFFFFFF;
-    private static final int TEXT_MUTED  = 0xFF9AA0B4;
-    private static final int BAR_TRACK   = 0xFF222634;
-    private static final int COLOR_START = 0xFF7B4DFF;
-    private static final int COLOR_END   = 0xFF38BDF8;
+    private static final int TEXT_MUTED  = 0xFF8B8D9B;
 
-    private static final int AVATAR_SIZE = 28;
-    private static final int TEXT_OFFSET = 40;
-    private static final int RING_R = 12;
-    private static final int RING_T = 3;
-    private static final int RING_CX_OFF = WIDTH - 19;
-    private static final int BAR_W = 72;
-    private static final int BAR_H = 6;
-    private static final int BAR_R = 3;
-    private static final int TEXT_RIGHT = TEXT_OFFSET + BAR_W + 2;
-
-    private static final int STEPS = 60;
-
-    private static final int[] RING_X;
-    private static final int[] RING_Y;
-    private static final float[] RING_FRAC;
-    private static final int[][][] RING_CACHE = new int[STEPS + 1][][];
-
-    private static final int[] GRAD = new int[BAR_W];
-    private static final int[] EDGE = new int[BAR_R];
-
-    static {
-        List<int[]> px = new ArrayList<>();
-        List<Float> fr = new ArrayList<>();
-        int rIn = RING_R - RING_T;
-        for (int yy = -RING_R; yy <= RING_R; yy++) {
-            for (int xx = -RING_R; xx <= RING_R; xx++) {
-                int d = xx * xx + yy * yy;
-                if (d <= RING_R * RING_R && d >= rIn * rIn) {
-                    double a = Math.atan2(yy, xx) + Math.PI / 2.0;
-                    if (a < 0) a += 2.0 * Math.PI;
-                    px.add(new int[]{xx, yy});
-                    fr.add((float) (a / (2.0 * Math.PI)));
-                }
-            }
-        }
-        RING_X = new int[px.size()];
-        RING_Y = new int[px.size()];
-        RING_FRAC = new float[px.size()];
-        for (int i = 0; i < px.size(); i++) {
-            RING_X[i] = px.get(i)[0];
-            RING_Y[i] = px.get(i)[1];
-            RING_FRAC[i] = fr.get(i);
-        }
-
-        for (int i = 0; i < BAR_W; i++) {
-            GRAD[i] = lerpColor(COLOR_START, COLOR_END, i / (float) (BAR_W - 1));
-        }
-        for (int i = 0; i < BAR_R; i++) {
-            double dy = BAR_R - 0.5 - i;
-            EDGE[i] = (int) Math.round(BAR_R - Math.sqrt(Math.max(0.0, BAR_R * BAR_R - dy * dy)));
-        }
-    }
-
-    private static int[][] ringRects(int step) {
-        int[][] c = RING_CACHE[step];
-        if (c == null) {
-            c = buildRingRects(step);
-            RING_CACHE[step] = c;
-        }
-        return c;
-    }
-
-    private static int[][] buildRingRects(int step) {
-        float thr = step / (float) STEPS;
-        int n = RING_R * 2 + 1;
-        boolean[][] grid = new boolean[n][n];
-        for (int i = 0; i < RING_FRAC.length; i++) {
-            if (RING_FRAC[i] <= thr) grid[RING_Y[i] + RING_R][RING_X[i] + RING_R] = true;
-        }
-        List<int[]> all = new ArrayList<>();
-        List<int[]> prev = new ArrayList<>();
-        for (int row = 0; row < n; row++) {
-            List<int[]> cur = new ArrayList<>();
-            int col = 0;
-            while (col < n) {
-                if (!grid[row][col]) { col++; continue; }
-                int s = col;
-                while (col < n && grid[row][col]) col++;
-                int[] merged = null;
-                for (int[] p : prev) {
-                    if (p[0] == s && p[1] == col) { merged = p; break; }
-                }
-                if (merged != null) {
-                    merged[3] = row;
-                    cur.add(merged);
-                } else {
-                    int[] rc = {s, col, row, row};
-                    all.add(rc);
-                    cur.add(rc);
-                }
-            }
-            prev = cur;
-        }
-        int[][] out = new int[all.size()][];
-        for (int i = 0; i < out.length; i++) {
-            int[] a = all.get(i);
-            out[i] = new int[]{a[0] - RING_R, a[2] - RING_R, a[1] - RING_R, a[3] + 1 - RING_R};
-        }
-        return out;
-    }
+    private static final int PAD = 8;
+    private static final int AVATAR = 32;
+    private static final int TEXT_X = PAD + AVATAR + 8;
+    private static final int BAR_W = WIDTH - PAD * 2;
+    private static final int BAR_H = 4;
+    private static final int[] CORNER = {3, 1, 1};
 
     private LivingEntity target;
     private int lastAttackTick = -1000;
     private float displayHealth = 0.0f;
 
+    private LivingEntity shownFor;
+    private float shownPct = 0.0f;
+    private long lastFrame = 0;
+
     private LivingEntity cachedNameFor;
     private String cachedName = "";
-    private int cachedNameW = 0;
+    private int cachedNameLimit = -1;
     private int cachedDistTenths = -1;
     private String cachedDist = "";
     private int cachedDistW = 0;
@@ -178,17 +85,13 @@ public class TargetHUD extends Module {
         }
 
         if (found != null) {
-            if (target != found) {
-                displayHealth = found.getHealth();
-            }
+            if (target != found) displayHealth = found.getHealth();
             target = found;
         } else if (target != null) {
             boolean expired = (mc.player.tickCount - lastAttackTick) > 80;
             boolean invalid = !target.isAlive() || target.isRemoved()
                     || mc.player.distanceTo(target) > 15.0f;
-            if (expired || invalid) {
-                target = null;
-            }
+            if (expired || invalid) target = null;
         }
 
         if (target != null) {
@@ -206,96 +109,79 @@ public class TargetHUD extends Module {
 
         LivingEntity t = isPreview ? mc.player : target;
         if (t == null) return;
+        if (isPreview) displayHealth = t.getHealth();
 
-        if (isPreview) {
-            displayHealth = t.getHealth();
-        }
-
-        drawBorderedRoundedRect(g, x, y, WIDTH, HEIGHT, 8, CARD_BG, CARD_BORDER);
-
-        int ax = x + 7;
-        int ay = y + (HEIGHT - AVATAR_SIZE) / 2;
-        fillRoundedRect(g, ax, ay, AVATAR_SIZE, AVATAR_SIZE, 6, AVATAR_BG);
-        drawAvatar(g, t, ax, ay);
-
-        if (cachedNameFor != t) {
-            cachedNameFor = t;
-            String name = t.getName().getString();
-            if (name.length() > 10) name = name.substring(0, 9) + "..";
-            cachedName = name;
-            cachedNameW = FontHelper.textWidth(mc.font, name);
-            cachedDistTenths = -1;
-        }
-        int textX = x + TEXT_OFFSET;
-        FontHelper.drawText(g, mc.font, cachedName, textX, y + 9, TEXT_WHITE, false);
+        SmoothIconRenderer.borderedRoundedRect(g, x, y, WIDTH, HEIGHT, 8, CARD_BG, CARD_BORDER);
+        drawAvatar(g, mc, t, x + PAD, y + 6);
 
         float dist = t == mc.player ? 0.0f : mc.player.distanceTo(t);
-        int tenths = (int) (dist * 10.0f);
-        if (tenths != cachedDistTenths) {
-            cachedDistTenths = tenths;
-            cachedDist = (tenths / 10) + "." + (tenths % 10) + "m";
+        int distTenths = (int) (dist * 10.0f);
+        if (distTenths != cachedDistTenths) {
+            cachedDistTenths = distTenths;
+            cachedDist = (distTenths / 10) + "." + (distTenths % 10) + "m";
             cachedDistW = FontHelper.textWidth(mc.font, cachedDist);
         }
-        if (cachedNameW + 4 + cachedDistW <= TEXT_RIGHT - TEXT_OFFSET) {
-            FontHelper.drawText(g, mc.font, cachedDist, textX + cachedNameW + 4, y + 9, TEXT_MUTED, false);
+
+        int limit = WIDTH - TEXT_X - PAD - cachedDistW - 6;
+        if (cachedNameFor != t || cachedNameLimit != limit) {
+            cachedNameFor = t;
+            cachedNameLimit = limit;
+            cachedName = trim(mc, t.getName().getString(), limit);
         }
 
-        float maxHp = Math.max(1.0f, t.getMaxHealth());
+        FontHelper.drawText(g, mc.font, cachedName, x + TEXT_X, y + 11, TEXT_WHITE, false);
+        FontHelper.drawText(g, mc.font, cachedDist, x + WIDTH - PAD - cachedDistW, y + 11, TEXT_MUTED, false);
+
         float curHp = Math.max(0.0f, displayHealth);
-        float pct = Math.max(0.0f, Math.min(1.0f, curHp / maxHp));
-
-        int barY = y + 25;
-        fillRoundedRect(g, textX, barY, BAR_W, BAR_H, BAR_R, BAR_TRACK);
-        int fillW = (int) (BAR_W * pct);
-        if (fillW > 0) {
-            drawGradientBar(g, textX, barY, fillW);
-        }
-
-        int cx = x + RING_CX_OFF;
-        int cy = y + HEIGHT / 2;
-        drawRects(g, cx, cy, ringRects(STEPS), BAR_TRACK);
-        int step = Math.round(pct * STEPS);
-        if (step > 0) {
-            drawRects(g, cx, cy, ringRects(step), lerpColor(COLOR_START, COLOR_END, pct));
-        }
-
         int hpTenths = (int) (curHp * 10.0f);
         if (hpTenths != cachedHpTenths) {
             cachedHpTenths = hpTenths;
-            if (curHp >= 99.5f) cachedHp = "99+";
-            else if (hpTenths % 10 == 0) cachedHp = Integer.toString(hpTenths / 10);
-            else cachedHp = (hpTenths / 10) + "." + (hpTenths % 10);
+            cachedHp = "HP / " + (hpTenths / 10) + "." + (hpTenths % 10);
         }
-        FontHelper.drawCentered(g, mc.font, cachedHp, cx, cy - 4, TEXT_WHITE, false);
-    }
+        FontHelper.drawText(g, mc.font, cachedHp, x + TEXT_X, y + 25, TEXT_MUTED, false);
 
-    private void drawAvatar(GuiGraphicsExtractor g, LivingEntity entity, int ax, int ay) {
-        if (entity instanceof AbstractClientPlayer player) {
-            PlayerFaceExtractor.extractRenderState(g, player.getSkin(), ax + 2, ay + 2, AVATAR_SIZE - 4);
+        float pct = Math.min(1.0f, curHp / Math.max(1.0f, t.getMaxHealth()));
+        long now = System.nanoTime();
+        if (shownFor != t) {
+            shownFor = t;
+            shownPct = pct;
         } else {
-            drawCrosshairIcon(g, ax + (AVATAR_SIZE - 12) / 2, ay + (AVATAR_SIZE - 12) / 2, COLOR_END);
+            float dt = Math.min(0.1f, (now - lastFrame) / 1_000_000_000.0f);
+            shownPct += (pct - shownPct) * (1.0f - (float) Math.exp(-12.0f * dt));
+        }
+        lastFrame = now;
+
+        int barY = y + HEIGHT - 9;
+        SmoothIconRenderer.pill(g, x + PAD, barY, BAR_W, BAR_H, BAR_TRACK);
+        int fillW = Math.round(BAR_W * shownPct);
+        if (fillW > 0) {
+            SmoothIconRenderer.pill(g, x + PAD, barY, Math.max(BAR_H, fillW), BAR_H, ACCENT);
         }
     }
 
-    private static void drawRects(GuiGraphicsExtractor g, int cx, int cy, int[][] rects, int color) {
-        for (int[] r : rects) {
-            g.fill(cx + r[0], cy + r[1], cx + r[2], cy + r[3], color);
-        }
+    private static String trim(Minecraft mc, String name, int limit) {
+        if (FontHelper.textWidth(mc.font, name) <= limit) return name;
+        int end = name.length();
+        while (end > 1 && FontHelper.textWidth(mc.font, name.substring(0, end) + "..") > limit) end--;
+        return name.substring(0, end) + "..";
     }
 
-    private void drawGradientBar(GuiGraphicsExtractor g, int bx, int by, int w) {
-        int i = 0;
-        while (i < w) {
-            int fromEnd = w - 1 - i;
-            if (i < BAR_R || fromEnd < BAR_R) {
-                int in = i < BAR_R ? EDGE[i] : EDGE[fromEnd];
-                g.fill(bx + i, by + in, bx + i + 1, by + BAR_H - in, GRAD[i]);
-                i++;
-            } else {
-                int end = Math.min(i + 4, w - BAR_R);
-                g.fill(bx + i, by, bx + end, by + BAR_H, GRAD[Math.min(BAR_W - 1, (i + end) / 2)]);
-                i = end;
+    private void drawAvatar(GuiGraphicsExtractor g, Minecraft mc, LivingEntity entity, int ax, int ay) {
+        if (entity instanceof AbstractClientPlayer player) {
+            PlayerFaceExtractor.extractRenderState(g, player.getSkin(), ax, ay, AVATAR);
+            for (int row = 0; row < CORNER.length; row++) {
+                int in = CORNER[row];
+                int bottom = ay + AVATAR - 1 - row;
+                g.fill(ax, ay + row, ax + in, ay + row + 1, CORNER_MASK);
+                g.fill(ax + AVATAR - in, ay + row, ax + AVATAR, ay + row + 1, CORNER_MASK);
+                g.fill(ax, bottom, ax + in, bottom + 1, CORNER_MASK);
+                g.fill(ax + AVATAR - in, bottom, ax + AVATAR, bottom + 1, CORNER_MASK);
             }
+        } else {
+            SmoothIconRenderer.roundedRect(g, ax, ay, AVATAR, AVATAR, 6, AVATAR_BG);
+            String name = entity.getName().getString();
+            String letter = name.isEmpty() ? "?" : name.substring(0, name.offsetByCodePoints(0, 1));
+            FontHelper.drawCentered(g, mc.font, letter, ax + AVATAR / 2.0f, ay + 12, ACCENT, false);
         }
     }
 
