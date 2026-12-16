@@ -9,15 +9,18 @@ public class CoordsHUD extends Module {
     private int x = 6;
     private int y = -1;
     private boolean customPos = false;
+    private int lastWidth = MIN_WIDTH;
 
-    private static final int WIDTH = 124;
-    private static final int HEIGHT = 38;
+    private static final int MIN_WIDTH = 112;
+    private static final int HEIGHT = 32;
+    private static final int TEXT_X = 31;
 
-    private static final int CARD_BG     = 0xCC13111A;
-    private static final int CARD_BORDER = 0x22FFFFFF;
+    private static final int CARD_BG     = 0xD90F0F14;
+    private static final int CARD_BORDER = 0x408B80C0;
+    private static final int ICON_CORE   = 0xFF0F0F14;
+    private static final int ACCENT      = 0xFF7B61FF;
     private static final int TEXT_WHITE  = 0xFFFFFFFF;
-    private static final int TEXT_HEADER = 0xFFD0D4E2;
-    private static final int ICON_CYAN   = 0xFF38BDF8;
+    private static final int TEXT_MUTED  = 0xFF8B8D9B;
 
     private int lastBX = Integer.MIN_VALUE;
     private int lastBY = Integer.MIN_VALUE;
@@ -39,13 +42,6 @@ public class CoordsHUD extends Module {
             this.y = mc.getWindow().getGuiScaledHeight() - HEIGHT - 12;
         }
 
-        drawBorderedRoundedRect(g, x, y, WIDTH, HEIGHT, 7, CARD_BG, CARD_BORDER);
-
-        drawIconCompass(g, x + 7, y + 5, ICON_CYAN);
-        FontHelper.drawText(g, mc.font, "Position", x + 22, y + 7, TEXT_HEADER, false);
-
-        g.fill(x + 6, y + 19, x + WIDTH - 6, y + 20, 0x18FFFFFF);
-
         int bx = mc.player.getBlockX();
         int by = mc.player.getBlockY();
         int bz = mc.player.getBlockZ();
@@ -53,9 +49,18 @@ public class CoordsHUD extends Module {
             lastBX = bx;
             lastBY = by;
             lastBZ = bz;
-            coords = bx + " / " + by + " / " + bz;
+            coords = bx + "  " + by + "  " + bz;
+            lastWidth = Math.max(MIN_WIDTH, TEXT_X + FontHelper.textWidth(mc.font, coords) + 10);
         }
-        FontHelper.drawText(g, mc.font, coords, x + 10, y + 24, TEXT_WHITE, false);
+
+        SmoothIconRenderer.borderedRoundedRect(g, x, y, lastWidth, HEIGHT, 8, CARD_BG, CARD_BORDER);
+
+        SmoothIconRenderer.circle(g, x + 9, y + 9, 14, ACCENT);
+        SmoothIconRenderer.circle(g, x + 11, y + 11, 10, ICON_CORE);
+        SmoothIconRenderer.circle(g, x + 14, y + 14, 4, ACCENT);
+
+        FontHelper.drawText(g, mc.font, "Position", x + TEXT_X, y + 6, TEXT_MUTED, false);
+        FontHelper.drawText(g, mc.font, coords, x + TEXT_X, y + 18, TEXT_WHITE, false);
     }
 
     @Override public int getX() { return x; }
@@ -75,6 +80,6 @@ public class CoordsHUD extends Module {
         this.customPos = true;
     }
 
-    @Override public int getWidth() { return WIDTH; }
+    @Override public int getWidth() { return lastWidth; }
     @Override public int getHeight() { return HEIGHT; }
 }
