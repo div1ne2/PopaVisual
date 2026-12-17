@@ -15,6 +15,8 @@ import net.minecraft.resources.Identifier;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -98,9 +100,47 @@ public class ClickGuiScreen extends Screen {
             0xFFEC4899
     };
 
+    private static final Module.Category[] CATEGORIES = Module.Category.values();
+    private static final SmoothIconRenderer.Icon[] DOCK_ICONS = {
+            SmoothIconRenderer.Icon.DOCK_SLIDERS,
+            SmoothIconRenderer.Icon.DOCK_LAYOUT,
+            SmoothIconRenderer.Icon.DOCK_PRESETS,
+            SmoothIconRenderer.Icon.DOCK_CONTRAST
+    };
+    private static final String[] CHANNEL_NAMES = {"R", "G", "B"};
+    private static final int[] CHANNEL_TINTS = {0xFFFF5C6C, 0xFF5CE08A, 0xFF5C9CFF};
+    private static final String[] MAIN_LABELS =
+            {"Offset X", "Offset Y", "Offset Z", "Main Scale", "Rot X", "Rot Y", "Rot Z"};
+    private static final String[] OFF_LABELS =
+            {"Offset X", "Offset Y", "Offset Z", "Off Scale", "Rot X", "Rot Y", "Rot Z"};
+    private static final int TEXT_CACHE_LIMIT = 512;
+
     private static final FontDescription INTER_FONT =
             new FontDescription.Resource(Identifier.fromNamespaceAndPath("popavisuals", "inter"));
-    private final Map<String, Component> textCache = new HashMap<>();
+
+    /** Компонент и его ширина считаются один раз на строку. */
+    private static final class Label {
+        final Component component;
+        int width = -1;
+
+        Label(Component component) {
+            this.component = component;
+        }
+    }
+
+    private final Map<String, Label> textCache = new LinkedHashMap<>(128, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Label> eldest) {
+            return size() > TEXT_CACHE_LIMIT;
+        }
+    };
+    private final Map<String, String> rowFitCache = new HashMap<>();
+    private final Map<String, String> bindFitCache = new HashMap<>();
+    private final Map<Module.BindSetting, String> bindLabels = new HashMap<>();
+    private final Map<Waypoint, WaypointInfo> waypointInfo = new IdentityHashMap<>();
+    private final ValueText[] viewModelText = new ValueText[VIEWMODEL_SLIDER_COUNT];
+    private int shownWaypointCount = -1;
+    private String waypointCountText;
 
     private final Set<Module> expandedModules = new HashSet<>();
     private Module.Category activeCategory = Module.Category.VISUALS;
@@ -111,6 +151,8 @@ public class ClickGuiScreen extends Screen {
 
     private boolean searchFocused = false;
     private String searchQuery = "";
+    private String searchNeedle = "";
+    private String searchVisible;
     private boolean searchSelectAll = false;
 
     private DraggingSlider draggingSlider = null;
@@ -119,7 +161,32 @@ public class ClickGuiScreen extends Screen {
     private int settingDragX;
     private int settingDragWidth;
 
-    private record SettingRow(Module.Setting setting, int x, int y, int width) {}
+    /** Строка значения с двумя знаками: форматируется только при изменении. */
+    private static final class ValueText {
+        private int bits;
+        private String text;
+
+        String of(float value) {
+            int b = Float.floatToIntBits(value);
+            if (text == null || b != bits) {
+                bits = b;
+                text = String.format(Locale.ROOT, "%.2f", value);
+            }
+            return text;
+        }
+    }
+
+    private static final class WaypointInfo {
+        int x, y, z;
+        long meters;
+        String text;
+    }
+
+    private static final class SettingRow {
+        Module.Setting setting;
+        int x, y, width;
+        final ValueText value = new ValueText();
+    }
 
     private static class DraggingSlider {
         final ViewModel module;
@@ -137,77 +204,82 @@ public class ClickGuiScreen extends Screen {
         }
     }
 
-    private static class SliderRowLayout {
-        final ViewModel module;
-        final boolean offHand;
-        final int index;
-        final int sliderX;
-        final int sliderY;
-        final int sliderWidth;
-        final int barY;
-        final int barHeight;
-
-        SliderRowLayout(ViewModel module, boolean offHand, int index,
-                        int sliderX, int sliderY, int sliderWidth, int barY, int barHeight) {
-            this.module = module;
-            this.offHand = offHand;
-            this.index = index;
-            this.sliderX = sliderX;
-            this.sliderY = sliderY;
-            this.sliderWidth = sliderWidth;
-            this.barY = barY;
-            this.barHeight = barHeight;
-        }
+    private static final class SliderRowLayout {
+        ViewModel module;
+        boolean offHand;
+        int index;
+        int sliderX;
+        int sliderY;
+        int sliderWidth;
+        int barY;
+        int barHeight;
     }
 
-    private static class CardLayout {
-        final Module module;
-        final int x;
-        final int y;
-        final int width;
-        final int height;
-        final boolean expanded;
-
-        CardLayout(Module module, int x, int y, int width, int height, boolean expanded) {
-            this.module = module;
-            this.x = x;
-            this.y = y;
-            this.width = width;
-            this.height = height;
-            this.expanded = expanded;
-        }
+    private static final class CardLayout {
+        Module module;
+        int x;
+        int y;
+        int width;
+        int height;
+        int settingsHeight;
+        boolean expanded;
     }
 
-    private static class LayoutSnapshot {
-        final int panelX;
-        final int panelY;
-        final int contentLeft;
-        final int contentRight;
-        final int contentTop;
-        final int contentBottom;
+    /** Один экземпляр на экран: объекты строк и карточек берутся из пулов. */
+    private static final class Layout {
+        int panelX;
+        int panelY;
+        int contentLeft;
+        int contentRight;
+        int contentTop;
+        int contentBottom;
+        int maxScroll;
         final List<CardLayout> cards = new ArrayList<>();
         final List<SliderRowLayout> sliders = new ArrayList<>();
         final List<SettingRow> rows = new ArrayList<>();
+        final List<CardLayout> cardPool = new ArrayList<>();
+        final List<SliderRowLayout> sliderPool = new ArrayList<>();
+        final List<SettingRow> rowPool = new ArrayList<>();
         Waypoints waypoints;
+        List<Waypoint> waypointList;
         int wpX, wpY, wpWidth;
-        final int maxScroll;
-        final int clampedScroll;
 
-        LayoutSnapshot(int panelX, int panelY, int contentLeft, int contentRight,
-                       int contentTop, int contentBottom, int maxScroll, int clampedScroll) {
-            this.panelX = panelX;
-            this.panelY = panelY;
-            this.contentLeft = contentLeft;
-            this.contentRight = contentRight;
-            this.contentTop = contentTop;
-            this.contentBottom = contentBottom;
-            this.maxScroll = maxScroll;
-            this.clampedScroll = clampedScroll;
+        void clear() {
+            cards.clear();
+            sliders.clear();
+            rows.clear();
+            waypoints = null;
+            waypointList = null;
+        }
+
+        CardLayout card() {
+            if (cards.size() == cardPool.size()) cardPool.add(new CardLayout());
+            CardLayout c = cardPool.get(cards.size());
+            cards.add(c);
+            return c;
+        }
+
+        SliderRowLayout slider() {
+            if (sliders.size() == sliderPool.size()) sliderPool.add(new SliderRowLayout());
+            SliderRowLayout s = sliderPool.get(sliders.size());
+            sliders.add(s);
+            return s;
+        }
+
+        SettingRow row() {
+            if (rows.size() == rowPool.size()) rowPool.add(new SettingRow());
+            SettingRow r = rowPool.get(rows.size());
+            rows.add(r);
+            return r;
         }
     }
 
+    private final Layout layoutCache = new Layout();
+    private final List<Module> filtered = new ArrayList<>();
+
     public ClickGuiScreen() {
         super(Component.literal("PopaVisuals"));
+        for (int i = 0; i < viewModelText.length; i++) viewModelText[i] = new ValueText();
     }
 
     public int accentColor() {
@@ -221,23 +293,25 @@ public class ClickGuiScreen extends Screen {
 
     // ---------- Текст (Inter) ----------
 
-    private Component t(String s) {
-        Component c = textCache.get(s);
-        if (c == null) {
-            if (textCache.size() > 512) textCache.clear();
-            c = Component.literal(s).withStyle(st -> st.withFont(INTER_FONT));
-            textCache.put(s, c);
+    private Label label(String s) {
+        Label l = textCache.get(s);
+        if (l == null) {
+            l = new Label(Component.literal(s).withStyle(st -> st.withFont(INTER_FONT)));
+            textCache.put(s, l);
         }
-        return c;
+        return l;
     }
 
     private int tw(String s) {
-        return (s == null || s.isEmpty()) ? 0 : this.font.width(t(s));
+        if (s == null || s.isEmpty()) return 0;
+        Label l = label(s);
+        if (l.width < 0) l.width = this.font.width(l.component);
+        return l.width;
     }
 
     private void text(GuiGraphicsExtractor g, String s, float x, float y, int color) {
         if (s == null || s.isEmpty()) return;
-        g.text(this.font, t(s), Math.round(x), Math.round(y), color, false);
+        g.text(this.font, label(s).component, Math.round(x), Math.round(y), color, false);
     }
 
     private void textC(GuiGraphicsExtractor g, String s, float cx, float y, int color) {
@@ -279,7 +353,10 @@ public class ClickGuiScreen extends Screen {
         return panelY + PANEL_HEIGHT - DOCK_OVERLAP;
     }
 
-    private LayoutSnapshot computeLayout() {
+    private Layout computeLayout() {
+        Layout layout = layoutCache;
+        layout.clear();
+
         int panelX = (this.width - PANEL_WIDTH) / 2;
         int panelY = (this.height - PANEL_HEIGHT) / 2 - 10;
 
@@ -287,100 +364,115 @@ public class ClickGuiScreen extends Screen {
         int contentRight = panelX + PANEL_WIDTH - CONTENT_PADDING_X;
         int contentTop = panelY + HEADER_HEIGHT + CONTENT_PADDING_TOP;
         int contentBottom = panelY + PANEL_HEIGHT - CONTENT_PADDING_BOTTOM;
+        int columnWidth = (contentRight - contentLeft - COLUMN_GAP) / 2;
 
-        int contentWidth = contentRight - contentLeft;
-        int columnWidth = (contentWidth - COLUMN_GAP) / 2;
+        updateFilteredModules();
 
-        List<Module> visibleModules = getFilteredModules();
-
-        int[] measureY = {contentTop, contentTop};
-        for (int i = 0; i < visibleModules.size(); i++) {
-            Module m = visibleModules.get(i);
-            int col = i % 2;
-            measureY[col] += CARD_HEIGHT;
-            if (expandedModules.contains(m)) {
-                measureY[col] += getSettingsHeight(m);
+        // первый проход: высоты и общая высота колонок
+        int leftY = contentTop;
+        int rightY = contentTop;
+        for (int i = 0; i < filtered.size(); i++) {
+            Module m = filtered.get(i);
+            CardLayout card = layout.card();
+            card.module = m;
+            card.width = columnWidth;
+            card.height = CARD_HEIGHT;
+            card.expanded = expandedModules.contains(m);
+            card.settingsHeight = 0;
+            if (card.expanded) {
+                List<Waypoint> list = null;
+                if (m instanceof Waypoints wp) {
+                    list = wp.active();
+                    layout.waypoints = wp;
+                    layout.waypointList = list;
+                }
+                card.settingsHeight = getSettingsHeight(m, list);
             }
-            measureY[col] += CARD_GAP;
+            int step = CARD_HEIGHT + card.settingsHeight + CARD_GAP;
+            if (i % 2 == 0) leftY += step;
+            else rightY += step;
         }
 
-        int maxContentBottom = Math.max(measureY[0], measureY[1]) - CARD_GAP;
-        int visibleHeight = contentBottom - contentTop;
-        int maxScroll = Math.max(0, maxContentBottom - (contentTop + visibleHeight));
-        int clampedScroll = (int) Math.max(0, Math.min(maxScroll, this.scrollY));
-        this.scrollY = clampedScroll;
+        layout.maxScroll = Math.max(0, Math.max(leftY, rightY) - CARD_GAP - contentBottom);
+        int scroll = (int) Math.max(0, Math.min(layout.maxScroll, this.scrollY));
+        this.scrollY = scroll;
 
-        LayoutSnapshot snapshot = new LayoutSnapshot(
-                panelX, panelY, contentLeft, contentRight,
-                contentTop, contentBottom, maxScroll, clampedScroll
-        );
+        layout.panelX = panelX;
+        layout.panelY = panelY;
+        layout.contentLeft = contentLeft;
+        layout.contentRight = contentRight;
+        layout.contentTop = contentTop;
+        layout.contentBottom = contentBottom;
 
-        int[] colY = {contentTop - clampedScroll, contentTop - clampedScroll};
+        // второй проход: позиции
+        leftY = contentTop - scroll;
+        rightY = leftY;
+        for (int i = 0; i < layout.cards.size(); i++) {
+            CardLayout card = layout.cards.get(i);
+            Module m = card.module;
+            boolean leftColumn = i % 2 == 0;
+            card.x = leftColumn ? contentLeft : contentLeft + columnWidth + COLUMN_GAP;
+            card.y = leftColumn ? leftY : rightY;
 
-        for (int i = 0; i < visibleModules.size(); i++) {
-            Module m = visibleModules.get(i);
-            int col = i % 2;
-            int cardX = (col == 0) ? contentLeft : contentLeft + columnWidth + COLUMN_GAP;
-            int cardY = colY[col];
-            boolean expanded = expandedModules.contains(m);
-
-            snapshot.cards.add(new CardLayout(m, cardX, cardY, columnWidth, CARD_HEIGHT, expanded));
-            colY[col] += CARD_HEIGHT;
-
-            if (expanded) {
-                int settingsY = colY[col];
+            if (card.expanded) {
+                int settingsY = card.y + CARD_HEIGHT;
                 if (m instanceof ViewModel vm) {
-                    int dropdownX = cardX + 4;
-                    int dropdownW = columnWidth - 8;
-                    int sliderX = dropdownX + 10;
-                    int sliderWidth = dropdownW - 20;
-
                     int sliderStartY = settingsY + 6 + TAB_HEIGHT + 6;
                     for (int s = 0; s < VIEWMODEL_SLIDER_COUNT; s++) {
-                        int rowY = sliderStartY + s * SLIDER_ROW_HEIGHT;
-                        int barY = rowY + 14;
-                        snapshot.sliders.add(new SliderRowLayout(
-                                vm, offHandTab, s, sliderX, rowY, sliderWidth, barY, 4
-                        ));
+                        SliderRowLayout sl = layout.slider();
+                        sl.module = vm;
+                        sl.offHand = offHandTab;
+                        sl.index = s;
+                        sl.sliderX = card.x + 14;
+                        sl.sliderY = sliderStartY + s * SLIDER_ROW_HEIGHT;
+                        sl.sliderWidth = columnWidth - 28;
+                        sl.barY = sl.sliderY + 14;
+                        sl.barHeight = 4;
                     }
                 } else {
                     int rowY = settingsY + 6;
                     for (Module.Setting setting : m.getSettings()) {
                         if (!setting.isVisible()) continue;
-                        snapshot.rows.add(new SettingRow(setting, cardX + 14, rowY, columnWidth - 28));
+                        SettingRow row = layout.row();
+                        if (row.setting != setting) row.setting = setting;
+                        row.x = card.x + 14;
+                        row.y = rowY;
+                        row.width = columnWidth - 28;
                         rowY += rowHeight(setting);
                     }
-                    if (m instanceof Waypoints wp) {
-                        snapshot.waypoints = wp;
-                        snapshot.wpX = cardX + 14;
-                        snapshot.wpY = rowY;
-                        snapshot.wpWidth = columnWidth - 28;
+                    if (m instanceof Waypoints) {
+                        layout.wpX = card.x + 14;
+                        layout.wpY = rowY;
+                        layout.wpWidth = columnWidth - 28;
                     }
                 }
-                colY[col] += getSettingsHeight(m);
             }
-            colY[col] += CARD_GAP;
+            int step = CARD_HEIGHT + card.settingsHeight + CARD_GAP;
+            if (leftColumn) leftY += step;
+            else rightY += step;
         }
-        return snapshot;
+        return layout;
     }
 
-    private List<Module> getFilteredModules() {
-        List<Module> result = new ArrayList<>();
-        String query = searchQuery.trim().toLowerCase(Locale.ROOT);
-
-        for (Module m : ModuleManager.MODULES) {
-            if (!query.isEmpty()) {
-                if (m.getName().toLowerCase(Locale.ROOT).contains(query)) {
-                    result.add(m);
-                }
-            } else if (m.getCategory() == activeCategory) {
-                result.add(m);
+    private void updateFilteredModules() {
+        filtered.clear();
+        boolean searching = !searchNeedle.isEmpty();
+        for (int i = 0, n = ModuleManager.MODULES.size(); i < n; i++) {
+            Module m = ModuleManager.MODULES.get(i);
+            if (searching ? containsIgnoreCase(m.getName(), searchNeedle) : m.getCategory() == activeCategory) {
+                filtered.add(m);
             }
         }
-        return result;
     }
 
-    private int getSettingsHeight(Module m) {
+    private static boolean containsIgnoreCase(String text, String needle) {
+        for (int i = 0, last = text.length() - needle.length(); i <= last; i++) {
+            if (text.regionMatches(true, i, needle, 0, needle.length())) return true;
+        }
+        return false;
+    }
+
+    private int getSettingsHeight(Module m, List<Waypoint> waypoints) {
         if (m instanceof ViewModel) {
             return 6 + TAB_HEIGHT + 6 + VIEWMODEL_SLIDER_COUNT * SLIDER_ROW_HEIGHT + 10;
         }
@@ -389,8 +481,8 @@ public class ClickGuiScreen extends Screen {
         for (Module.Setting setting : m.getSettings()) {
             if (setting.isVisible()) height += rowHeight(setting);
         }
-        if (m instanceof Waypoints wp) {
-            height += WP_HEAD_HEIGHT + Math.max(1, wp.active().size()) * WP_ROW_HEIGHT;
+        if (waypoints != null) {
+            height += WP_HEAD_HEIGHT + Math.max(1, waypoints.size()) * WP_ROW_HEIGHT;
         }
         return height;
     }
@@ -407,11 +499,11 @@ public class ClickGuiScreen extends Screen {
     // ---------- Настройки модулей ----------
 
     private void drawSettingRow(GuiGraphicsExtractor g, SettingRow row, int accent) {
-        int x = row.x();
-        int y = row.y();
-        int w = row.width();
+        int x = row.x;
+        int y = row.y;
+        int w = row.width;
 
-        if (row.setting() instanceof Module.ModeSetting mode) {
+        if (row.setting instanceof Module.ModeSetting mode) {
             text(g, mode.name, x, y + 7, COLOR_TEXT_MUTED);
             int boxW = 104;
             int boxX = x + w - boxW;
@@ -419,20 +511,27 @@ public class ClickGuiScreen extends Screen {
             text(g, "<", boxX + 7, y + 7, COLOR_TEXT_MUTED);
             text(g, ">", boxX + boxW - 7 - tw(">"), y + 7, COLOR_TEXT_MUTED);
             textC(g, mode.get(), boxX + boxW / 2.0f, y + 7, COLOR_TEXT_ACTIVE);
-        } else if (row.setting() instanceof Module.BindSetting bind) {
+        } else if (row.setting instanceof Module.BindSetting bind) {
             text(g, bind.name, x, y + 7, COLOR_TEXT_MUTED);
             boolean waiting = listening == bind;
             int boxW = 104;
             int boxX = x + w - boxW;
             rr(g, boxX, y + 2, boxW, 18, 6, waiting ? accent : COLOR_TAB_ACTIVE);
-            textC(g, fit("Bind: [" + (waiting ? "..." : bind.label()) + "]", boxW - 8),
-                    boxX + boxW / 2.0f, y + 7, COLOR_TEXT_ACTIVE);
-        } else if (row.setting() instanceof Module.SliderSetting slider) {
+            String caption = "Bind: [...]";
+            if (!waiting) {
+                caption = bindLabels.get(bind);
+                if (caption == null) {
+                    caption = "Bind: [" + bind.label() + "]";
+                    bindLabels.put(bind, caption);
+                }
+            }
+            textC(g, fit(caption, boxW - 8, bindFitCache), boxX + boxW / 2.0f, y + 7, COLOR_TEXT_ACTIVE);
+        } else if (row.setting instanceof Module.SliderSetting slider) {
             text(g, slider.name, x, y + 2, COLOR_TEXT_MUTED);
-            String value = String.format(Locale.ROOT, "%.2f", slider.get());
+            String value = row.value.of(slider.get());
             text(g, value, x + w - tw(value), y + 2, COLOR_TEXT_ACTIVE);
             drawBar(g, x, y + 14, w, slider.percent(), accent);
-        } else if (row.setting() instanceof Module.ColorSetting color) {
+        } else if (row.setting instanceof Module.ColorSetting color) {
             text(g, color.name, x, y + 3, COLOR_TEXT_MUTED);
             String label = color.expanded ? "RGB -" : "RGB +";
             text(g, label, x + w - 18 - tw(label), y + 3, COLOR_TEXT_HOVER);
@@ -446,14 +545,12 @@ public class ClickGuiScreen extends Screen {
             }
 
             if (color.expanded) {
-                String[] names = {"R", "G", "B"};
-                int[] tints = {0xFFFF5C6C, 0xFF5CE08A, 0xFF5C9CFF};
                 for (int i = 0; i < 3; i++) {
                     int cy = y + COLOR_ROW_HEIGHT + i * CHANNEL_ROW_HEIGHT;
-                    text(g, names[i], x, cy + 2, COLOR_TEXT_MUTED);
+                    text(g, CHANNEL_NAMES[i], x, cy + 2, COLOR_TEXT_MUTED);
                     String value = Integer.toString(color.channel(i));
                     text(g, value, x + w - tw(value), cy + 2, COLOR_TEXT_ACTIVE);
-                    drawBar(g, x + 14, cy + 4, w - 40, color.channel(i) / 255.0f, tints[i]);
+                    drawBar(g, x + 14, cy + 4, w - 40, color.channel(i) / 255.0f, CHANNEL_TINTS[i]);
                 }
             }
         }
@@ -467,26 +564,26 @@ public class ClickGuiScreen extends Screen {
     }
 
     private boolean clickSettingRow(SettingRow row, int mouseX, int mouseY, int button) {
-        int x = row.x();
-        int y = row.y();
-        int w = row.width();
-        if (mouseX < x || mouseX > x + w || mouseY < y || mouseY >= y + rowHeight(row.setting())) {
+        int x = row.x;
+        int y = row.y;
+        int w = row.width;
+        if (mouseX < x || mouseX > x + w || mouseY < y || mouseY >= y + rowHeight(row.setting)) {
             return false;
         }
         boolean left = button == InputConstants.MOUSE_BUTTON_LEFT;
 
-        if (row.setting() instanceof Module.BindSetting bind) {
+        if (row.setting instanceof Module.BindSetting bind) {
             if (left && mouseX >= x + w - 104) listening = bind;
-        } else if (row.setting() instanceof Module.ModeSetting mode) {
+        } else if (row.setting instanceof Module.ModeSetting mode) {
             if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
                 mode.cycle(-1);
             } else if (left) {
                 boolean back = mouseX >= x + w - 104 && mouseX < x + w - 80;
                 mode.cycle(back ? -1 : 1);
             }
-        } else if (left && row.setting() instanceof Module.SliderSetting slider) {
+        } else if (left && row.setting instanceof Module.SliderSetting slider) {
             startSettingDrag(x, w, mouseX, t -> slider.setPercent((float) t));
-        } else if (left && row.setting() instanceof Module.ColorSetting color) {
+        } else if (left && row.setting instanceof Module.ColorSetting color) {
             if (mouseY < y + 16) {
                 color.expanded = !color.expanded;
             } else if (mouseY < y + COLOR_ROW_HEIGHT) {
@@ -513,19 +610,56 @@ public class ClickGuiScreen extends Screen {
 
     // ---------- Менеджер меток ----------
 
-    private String fit(String s, int maxWidth) {
-        if (tw(s) <= maxWidth) return s;
-        while (!s.isEmpty() && tw(s + "…") > maxWidth) {
-            s = s.substring(0, s.offsetByCodePoints(s.length(), -1));
+    private String fit(String s, int maxWidth, Map<String, String> cache) {
+        String result = cache.get(s);
+        if (result != null) return result;
+        result = s;
+        if (tw(s) > maxWidth) {
+            int end = s.length();
+            // ширина меряется напрямую, чтобы обрезки не засоряли кэш текста
+            while (end > 0 && this.font.width(Component.literal(s.substring(0, end) + "…")
+                    .withStyle(st -> st.withFont(INTER_FONT))) > maxWidth) {
+                end = s.offsetByCodePoints(end, -1);
+            }
+            result = s.substring(0, end) + "…";
         }
-        return s + "…";
+        if (cache.size() >= TEXT_CACHE_LIMIT) cache.clear();
+        cache.put(s, result);
+        return result;
+    }
+
+    private String waypointInfo(Waypoint wp, Minecraft mc) {
+        var pos = wp.position();
+        int x = (int) Math.floor(pos.x);
+        int y = (int) Math.floor(pos.y);
+        int z = (int) Math.floor(pos.z);
+        long meters = -1; // нет игрока
+        if (mc.player != null && mc.level != null) {
+            meters = wp.dimension == mc.level.dimension()
+                    ? Math.round(mc.player.position().distanceTo(pos))
+                    : -2; // другое измерение
+        }
+        WaypointInfo info = waypointInfo.get(wp);
+        if (info == null) {
+            info = new WaypointInfo();
+            waypointInfo.put(wp, info);
+        }
+        if (info.text == null || info.x != x || info.y != y || info.z != z || info.meters != meters) {
+            info.x = x;
+            info.y = y;
+            info.z = z;
+            info.meters = meters;
+            info.text = x + " " + y + " " + z
+                    + (meters >= 0 ? " · " + meters + "m" : meters == -2 ? " · other dim" : "");
+        }
+        return info.text;
     }
 
     private static boolean inside(int mx, int my, int x, int y, int w, int h) {
         return mx >= x && mx < x + w && my >= y && my < y + h;
     }
 
-    private void drawWaypoints(GuiGraphicsExtractor g, LayoutSnapshot layout,
+    private void drawWaypoints(GuiGraphicsExtractor g, Layout layout,
                                int mouseX, int mouseY, int accent) {
         Waypoints module = layout.waypoints;
         if (module == null) return;
@@ -533,7 +667,7 @@ public class ClickGuiScreen extends Screen {
         int y = layout.wpY;
         int w = layout.wpWidth;
         int half = (w - 6) / 2;
-        List<Waypoint> list = module.active();
+        List<Waypoint> list = layout.waypointList;
 
         rr(g, x, y + 2, half, 20, 6, inside(mouseX, mouseY, x, y + 2, half, 20) ? accent : COLOR_TAB_ACTIVE);
         textC(g, "+ Add My Pos", x + half / 2.0f, y + 8, COLOR_TEXT_ACTIVE);
@@ -542,7 +676,11 @@ public class ClickGuiScreen extends Screen {
                 inside(mouseX, mouseY, clearX, y + 2, half, 20) ? 0xFF8A3345 : COLOR_TAB_ACTIVE);
         textC(g, "Clear All", clearX + half / 2.0f, y + 8, COLOR_TEXT_ACTIVE);
 
-        text(g, "Waypoints: " + list.size(), x, y + 30, COLOR_TEXT_DIM);
+        if (shownWaypointCount != list.size()) {
+            shownWaypointCount = list.size();
+            waypointCountText = "Waypoints: " + shownWaypointCount;
+        }
+        text(g, waypointCountText, x, y + 30, COLOR_TEXT_DIM);
 
         int rowY = y + WP_HEAD_HEIGHT - 4;
         if (list.isEmpty()) {
@@ -560,15 +698,9 @@ public class ClickGuiScreen extends Screen {
             }
             WaypointIcons.draw(g, wp.type, x + 7, rowY + 7, 12, 0xFF000000 | module.color(wp.type));
 
-            var pos = wp.position();
-            String info = (int) Math.floor(pos.x) + " " + (int) Math.floor(pos.y) + " " + (int) Math.floor(pos.z);
-            if (mc.player != null && mc.level != null) {
-                info += wp.dimension == mc.level.dimension()
-                        ? " · " + Math.round(mc.player.position().distanceTo(pos)) + "m"
-                        : " · other dim";
-            }
-            text(g, fit(wp.name, w - 72), x + 27, rowY + 4, wp.visible ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
-            text(g, fit(info, w - 72), x + 27, rowY + 15, COLOR_TEXT_MUTED);
+            text(g, fit(wp.name, w - 72, rowFitCache), x + 27, rowY + 4,
+                    wp.visible ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
+            text(g, fit(waypointInfo(wp, mc), w - 72, rowFitCache), x + 27, rowY + 15, COLOR_TEXT_MUTED);
 
             // чекбокс видимости
             int checkX = x + w - 40;
@@ -582,14 +714,14 @@ public class ClickGuiScreen extends Screen {
         }
     }
 
-    private boolean clickWaypoints(LayoutSnapshot layout, int mouseX, int mouseY) {
+    private boolean clickWaypoints(Layout layout, int mouseX, int mouseY) {
         Waypoints module = layout.waypoints;
         if (module == null) return false;
         int x = layout.wpX;
         int y = layout.wpY;
         int w = layout.wpWidth;
         int half = (w - 6) / 2;
-        List<Waypoint> list = module.active();
+        List<Waypoint> list = layout.waypointList;
         int height = WP_HEAD_HEIGHT + Math.max(1, list.size()) * WP_ROW_HEIGHT;
         if (!inside(mouseX, mouseY, x, y, w, height)) return false;
 
@@ -604,9 +736,19 @@ public class ClickGuiScreen extends Screen {
 
         int rowY = y + WP_HEAD_HEIGHT - 4;
         for (Waypoint wp : list) {
-            if (inside(mouseX, mouseY, x + 3, rowY + 3, 20, 20)) wp.cycleType();
-            else if (inside(mouseX, mouseY, x + w - 44, rowY + 3, 21, 21)) wp.visible = !wp.visible;
-            else if (inside(mouseX, mouseY, x + w - 20, rowY + 3, 20, 21)) wp.remove();
+            if (inside(mouseX, mouseY, x + 3, rowY + 3, 20, 20)) {
+                wp.cycleType();
+                break;
+            }
+            if (inside(mouseX, mouseY, x + w - 44, rowY + 3, 21, 21)) {
+                wp.visible = !wp.visible;
+                break;
+            }
+            if (inside(mouseX, mouseY, x + w - 20, rowY + 3, 20, 21)) {
+                waypointInfo.remove(wp);
+                wp.remove();
+                break;
+            }
             rowY += WP_ROW_HEIGHT;
         }
         return true;
@@ -628,6 +770,8 @@ public class ClickGuiScreen extends Screen {
 
     private void setSearchQuery(String query) {
         searchQuery = query;
+        searchNeedle = query.trim();
+        searchVisible = null;
         searchSelectAll = false;
         scrollY = 0;
     }
@@ -662,10 +806,13 @@ public class ClickGuiScreen extends Screen {
         int textY = boxY + 8;
 
         // Длинный запрос: показываем конец строки, чтобы курсор не выходил за поле
-        String visible = searchQuery;
-        while (!visible.isEmpty() && tw(visible) > SEARCH_WIDTH - SEARCH_PAD * 2 - 2) {
-            visible = visible.substring(Character.charCount(visible.codePointAt(0)));
+        if (searchVisible == null) {
+            searchVisible = searchQuery;
+            while (!searchVisible.isEmpty() && tw(searchVisible) > SEARCH_WIDTH - SEARCH_PAD * 2 - 2) {
+                searchVisible = searchVisible.substring(Character.charCount(searchVisible.codePointAt(0)));
+            }
         }
+        String visible = searchVisible;
 
         if (searchQuery.isEmpty()) {
             int hintX = searchFocused ? textX + 3 : textX;
@@ -685,7 +832,8 @@ public class ClickGuiScreen extends Screen {
     }
 
     private void toggleAllSettings() {
-        List<Module> vis = getFilteredModules();
+        updateFilteredModules();
+        List<Module> vis = filtered;
         boolean any = false;
         for (Module m : vis) {
             if (expandedModules.contains(m)) { any = true; break; }
@@ -698,7 +846,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-        LayoutSnapshot layout = computeLayout();
+        Layout layout = computeLayout();
         int accent = accentColor();
 
         graphics.fill(0, 0, this.width, this.height, 0x66000000);
@@ -725,12 +873,12 @@ public class ClickGuiScreen extends Screen {
             for (CardLayout card : layout.cards) {
                 if (!card.expanded) continue;
                 if (card.module instanceof ViewModel vm) {
-                    drawViewModelContainerOnce(graphics, card, vm);
+                    drawViewModelContainerOnce(graphics, card);
                 } else if (card.module.getSettings().isEmpty()) {
                     drawEmptySettings(graphics, card);
                 } else {
                     rr(graphics, card.x + 4, card.y + card.height, card.width - 8,
-                            getSettingsHeight(card.module) - 2, 8, COLOR_SETTINGS_BG);
+                            card.settingsHeight - 2, 8, COLOR_SETTINGS_BG);
                 }
             }
             for (SliderRowLayout sl : layout.sliders) {
@@ -752,7 +900,7 @@ public class ClickGuiScreen extends Screen {
                 && mouseY >= panelY + 8 && mouseY <= panelY + HEADER_HEIGHT - 8;
     }
 
-    private void drawHeader(GuiGraphicsExtractor g, LayoutSnapshot layout,
+    private void drawHeader(GuiGraphicsExtractor g, Layout layout,
                             int mouseX, int mouseY, int accent) {
         int x = layout.panelX;
         int y = layout.panelY;
@@ -761,7 +909,7 @@ public class ClickGuiScreen extends Screen {
 
         int tabX = x + 56;
         int textY = y + (HEADER_HEIGHT - 8) / 2;
-        for (Module.Category cat : Module.Category.values()) {
+        for (Module.Category cat : CATEGORIES) {
             String label = cat.getDisplayName();
             int w = tw(label);
             boolean active = cat == activeCategory && searchQuery.isEmpty();
@@ -852,16 +1000,16 @@ public class ClickGuiScreen extends Screen {
         int dx = card.x + 4;
         int dy = card.y + card.height;
         int dw = card.width - 8;
-        int dh = getSettingsHeight(card.module) - 2;
+        int dh = card.settingsHeight - 2;
         rr(g, dx, dy, dw, dh, 8, COLOR_SETTINGS_BG);
         textC(g, "No settings", dx + dw / 2.0f, dy + (dh - 8) / 2.0f, COLOR_TEXT_DIM);
     }
 
-    private void drawViewModelContainerOnce(GuiGraphicsExtractor g, CardLayout parentCard, ViewModel vm) {
+    private void drawViewModelContainerOnce(GuiGraphicsExtractor g, CardLayout parentCard) {
         int dropdownX = parentCard.x + 4;
         int dropdownY = parentCard.y + parentCard.height;
         int dropdownW = parentCard.width - 8;
-        int dropdownH = getSettingsHeight(vm) - 2;
+        int dropdownH = parentCard.settingsHeight - 2;
 
         rr(g, dropdownX, dropdownY, dropdownW, dropdownH, 8, COLOR_SETTINGS_BG);
 
@@ -889,21 +1037,27 @@ public class ClickGuiScreen extends Screen {
     private void drawViewModelSliderOnly(GuiGraphicsExtractor g, SliderRowLayout sl, int accent) {
         ViewModel vm = sl.module;
 
-        String scaleLabel = sl.offHand ? "Off Scale" : "Main Scale";
-        String[] labels = {"Offset X", "Offset Y", "Offset Z", scaleLabel, "Rot X", "Rot Y", "Rot Z"};
-        float[] values = sl.offHand
-                ? new float[]{vm.offX, vm.offY, vm.offZ, vm.offScale, vm.offRotX, vm.offRotY, vm.offRotZ}
-                : new float[]{vm.mainX, vm.mainY, vm.mainZ, vm.mainScale, vm.mainRotX, vm.mainRotY, vm.mainRotZ};
-        float[] mins = {-2.0f, -2.0f, -2.0f, 0.2f, -180.0f, -180.0f, -180.0f};
-        float[] maxs = {2.0f, 2.0f, 2.0f, 2.0f, 180.0f, 180.0f, 180.0f};
+        int index = sl.index;
+        boolean off = sl.offHand;
+        float value = switch (index) {
+            case 0 -> off ? vm.offX : vm.mainX;
+            case 1 -> off ? vm.offY : vm.mainY;
+            case 2 -> off ? vm.offZ : vm.mainZ;
+            case 3 -> off ? vm.offScale : vm.mainScale;
+            case 4 -> off ? vm.offRotX : vm.mainRotX;
+            case 5 -> off ? vm.offRotY : vm.mainRotY;
+            default -> off ? vm.offRotZ : vm.mainRotZ;
+        };
+        float min = index < 3 ? -2.0f : index == 3 ? 0.2f : -180.0f;
+        float max = index < 4 ? 2.0f : 180.0f;
 
-        text(g, labels[sl.index], sl.sliderX, sl.sliderY + 2, COLOR_TEXT_MUTED);
-        String valStr = String.format(Locale.ROOT, "%.2f", values[sl.index]);
+        text(g, (off ? OFF_LABELS : MAIN_LABELS)[index], sl.sliderX, sl.sliderY + 2, COLOR_TEXT_MUTED);
+        String valStr = viewModelText[index].of(value);
         text(g, valStr, sl.sliderX + sl.sliderWidth - tw(valStr), sl.sliderY + 2, COLOR_TEXT_ACTIVE);
 
         pill(g, sl.sliderX, sl.barY, sl.sliderWidth, sl.barHeight, COLOR_SLIDER_TRACK);
 
-        float percent = (values[sl.index] - mins[sl.index]) / (maxs[sl.index] - mins[sl.index]);
+        float percent = (value - min) / (max - min);
         percent = Math.max(0.0f, Math.min(1.0f, percent));
         int fillW = Math.max(sl.barHeight, (int) (sl.sliderWidth * percent));
 
@@ -913,21 +1067,13 @@ public class ClickGuiScreen extends Screen {
 
     // ---------- Dock ----------
 
-    private void drawDock(GuiGraphicsExtractor g, LayoutSnapshot layout,
+    private void drawDock(GuiGraphicsExtractor g, Layout layout,
                           int mouseX, int mouseY, int accent) {
         int dockX = dockX();
         int dockY = dockY(layout.panelY);
 
         rrBorder(g, dockX, dockY, DOCK_WIDTH, DOCK_HEIGHT, DOCK_RADIUS,
                 COLOR_DOCK_BG, COLOR_DOCK_BORDER);
-
-        Module.Category[] cats = Module.Category.values();
-        SmoothIconRenderer.Icon[] dockIcons = {
-                SmoothIconRenderer.Icon.DOCK_SLIDERS,
-                SmoothIconRenderer.Icon.DOCK_LAYOUT,
-                SmoothIconRenderer.Icon.DOCK_PRESETS,
-                SmoothIconRenderer.Icon.DOCK_CONTRAST
-        };
 
         for (int i = 0; i < 4; i++) {
             int bx = dockX + DOCK_PAD_X + i * (DOCK_BUTTON_SIZE + DOCK_GAP);
@@ -941,14 +1087,14 @@ public class ClickGuiScreen extends Screen {
             int iy = by + (DOCK_BUTTON_SIZE - iconSize) / 2;
 
             if (i < 3) {
-                boolean selected = cats[i] == activeCategory && searchQuery.isEmpty();
+                boolean selected = CATEGORIES[i] == activeCategory && searchQuery.isEmpty();
                 if (selected) {
                     rr(g, bx, by, DOCK_BUTTON_SIZE, DOCK_BUTTON_SIZE, 6, accent);
                 }
                 int iconColor = selected ? 0xFFFFFFFF : (hovered ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
-                icon(g, dockIcons[i], ix, iy, iconSize, iconColor);
+                icon(g, DOCK_ICONS[i], ix, iy, iconSize, iconColor);
             } else {
-                icon(g, dockIcons[i], ix, iy, iconSize, hovered ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
+                icon(g, DOCK_ICONS[i], ix, iy, iconSize, hovered ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
             }
         }
     }
@@ -986,7 +1132,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        LayoutSnapshot layout = computeLayout();
+        Layout layout = computeLayout();
         int mouseX = (int) event.x();
         int mouseY = (int) event.y();
         int button = event.button();
@@ -995,6 +1141,7 @@ public class ClickGuiScreen extends Screen {
         // ожидание бинда перехватывает любую кнопку мыши
         if (listening != null) {
             listening.bind(InputConstants.Type.MOUSE.getOrCreate(button));
+            bindLabels.remove(listening);
             listening = null;
             return true;
         }
@@ -1018,14 +1165,13 @@ public class ClickGuiScreen extends Screen {
 
         if (insideDock) {
             if (left) {
-                Module.Category[] cats = Module.Category.values();
                 for (int i = 0; i < 4; i++) {
                     int bx = dockX + DOCK_PAD_X + i * (DOCK_BUTTON_SIZE + DOCK_GAP);
                     int by = dockY + DOCK_PAD_Y;
                     if (mouseX >= bx && mouseX <= bx + DOCK_BUTTON_SIZE
                             && mouseY >= by && mouseY <= by + DOCK_BUTTON_SIZE) {
                         if (i < 3) {
-                            activeCategory = cats[i];
+                            activeCategory = CATEGORIES[i];
                             setSearchQuery("");
                         } else {
                             themeIndex = (themeIndex + 1) % ACCENT_COLORS.length;
@@ -1061,7 +1207,7 @@ public class ClickGuiScreen extends Screen {
 
             if (left) {
                 int tabX = panelX + 56;
-                for (Module.Category cat : Module.Category.values()) {
+                for (Module.Category cat : CATEGORIES) {
                     int w = tw(cat.getDisplayName());
                     if (mouseX >= tabX - 4 && mouseX <= tabX + w + 4) {
                         activeCategory = cat;
@@ -1180,7 +1326,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        LayoutSnapshot layout = computeLayout();
+        Layout layout = computeLayout();
         if (mouseX >= layout.panelX && mouseX <= layout.panelX + PANEL_WIDTH
                 && mouseY >= layout.contentTop && mouseY <= layout.contentBottom) {
             this.scrollY = Math.max(0, Math.min(layout.maxScroll, this.scrollY - scrollY * 22));
@@ -1206,6 +1352,7 @@ public class ClickGuiScreen extends Screen {
                 listening.bind(event.key() == InputConstants.KEY_DELETE
                         ? InputConstants.UNKNOWN
                         : InputConstants.getKey(event));
+                bindLabels.remove(listening);
             }
             listening = null;
             return true;
