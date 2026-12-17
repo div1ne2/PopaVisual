@@ -1,6 +1,10 @@
 package com.example.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 import java.util.ArrayList;
@@ -128,6 +132,35 @@ public abstract class Module {
         public void setChannel(int i, int v) {
             int shift = 16 - i * 8;
             rgb = (rgb & ~(0xFF << shift)) | (Math.max(0, Math.min(255, v)) << shift);
+        }
+    }
+
+    /** Бинд из ClickGUI; клавиша сохраняется в options.txt вместе с обычными биндами. */
+    public static final class BindSetting extends Setting {
+        private final KeyMapping mapping;
+
+        public BindSetting(String name, KeyMapping mapping) {
+            super(name);
+            this.mapping = mapping;
+        }
+
+        public void bind(InputConstants.Key key) {
+            mapping.setKey(key);
+            KeyMapping.resetMapping();
+            Minecraft.getInstance().options.save();
+        }
+
+        public String label() {
+            InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(mapping);
+            if (key.equals(InputConstants.UNKNOWN)) return "NONE";
+            if (key.getType() == InputConstants.Type.MOUSE) {
+                int b = key.getValue();
+                if (b == InputConstants.MOUSE_BUTTON_LEFT) return "LMB";
+                if (b == InputConstants.MOUSE_BUTTON_MIDDLE) return "MMB";
+                if (b == InputConstants.MOUSE_BUTTON_RIGHT) return "RMB";
+                return "MOUSE " + b;
+            }
+            return key.getDisplayName().getString().toUpperCase(java.util.Locale.ROOT);
         }
     }
 
