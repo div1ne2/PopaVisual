@@ -93,10 +93,9 @@ public class ExampleModClient implements ClientModInitializer {
                             || MC.gui.screen() instanceof ChatScreen) {
                         return;
                     }
-                    for (Module m : ModuleManager.MODULES) {
-                        if (m.isEnabled() && m.getCategory() == Module.Category.HUD) {
-                            HudDragManager.renderScaled(graphics, m, deltaTracker);
-                        }
+                    for (int i = 0, n = ModuleManager.HUD_MODULES.size(); i < n; i++) {
+                        Module m = ModuleManager.HUD_MODULES.get(i);
+                        if (m.isEnabled()) HudDragManager.renderScaled(graphics, m, deltaTracker);
                     }
                 }
         );
