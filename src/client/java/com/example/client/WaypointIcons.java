@@ -20,7 +20,7 @@ public final class WaypointIcons {
         double dist(double x, double y);
     }
 
-    private static Identifier enemy, point, loot, pointer;
+    private static Identifier enemy, point, base, loot, pointer;
 
     private WaypointIcons() {
     }
@@ -30,6 +30,7 @@ public final class WaypointIcons {
         Identifier id = switch (type) {
             case ENEMY -> enemy;
             case POINT -> point;
+            case BASE -> base;
             case LOOT -> loot;
         };
         blit(g, id, x, y, size, size, color);
@@ -64,6 +65,14 @@ public final class WaypointIcons {
         point = generate("point", (x, y) -> {
             double rhombus = (Math.abs(x - 16) + Math.abs(y - 16) - 13) / Math.sqrt(2);
             return Math.min(Math.abs(rhombus) - 1.7, Math.hypot(x - 16, y - 16) - 3.5);
+        });
+
+        // дом
+        base = generate("base", (x, y) -> {
+            double roof = Math.max((Math.abs(x - 16) * 0.8 - (y - 4)) / 1.28, y - 16);
+            double walls = box(x, y, 16, 21, 9, 7);
+            double door = box(x, y, 16, 24, 2.8, 5);
+            return Math.max(Math.min(roof, walls), -door);
         });
 
         // сундук
