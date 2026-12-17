@@ -9,13 +9,14 @@ import java.util.UUID;
 
 public final class Waypoint {
 
-    public enum Type { ENEMY, POINT, LOOT }
+    public enum Type { ENEMY, POINT, BASE, LOOT }
 
     private static final float APPEAR_MS = 220.0f;
     private static final float VANISH_MS = 180.0f;
 
     public final String name;
-    public final Type type;
+    public Type type;
+    public boolean visible = true;
     public final ResourceKey<Level> dimension;
 
     private final long createdAt = System.currentTimeMillis();
@@ -86,6 +87,14 @@ public final class Waypoint {
 
     public boolean isDead() {
         return removedAt != 0 && System.currentTimeMillis() - removedAt > VANISH_MS;
+    }
+
+    public Vec3 position() {
+        return pos;
+    }
+
+    public void cycleType() {
+        type = Type.values()[(type.ordinal() + 1) % Type.values().length];
     }
 
     /** 0..1 с ease-out: появление и исчезновение. */
