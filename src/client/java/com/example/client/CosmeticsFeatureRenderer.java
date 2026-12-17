@@ -1,6 +1,8 @@
 package com.example.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityRenderLayerRegistrationCallback;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.player.PlayerModel;
@@ -14,12 +16,9 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
-import java.util.HashMap;
-import java.util.Map;
-import java.util.function.BiConsumer;
-
 /**
  * Локальные координаты модели игрока: 1.0 = блок, +Y вниз, +Z за спину.
+ * Неизменяемая форма косметики посчитана один раз, в кадре только трансформация.
  */
 public class CosmeticsFeatureRenderer extends RenderLayer<AvatarRenderState, PlayerModel> {
 
@@ -29,19 +28,125 @@ public class CosmeticsFeatureRenderer extends RenderLayer<AvatarRenderState, Pla
         long last = System.nanoTime();
     }
 
-    /** Переводит точки модели в пространство камеры. */
-    private record Space(Matrix4f matrix, float unit) {
-        Vec3 at(double x, double y, double z) {
-            Vector3f v = matrix.transformPosition(new Vector3f((float) x, (float) y, (float) z));
-            return new Vec3(v.x, v.y, v.z);
+    private static final Int2ObjectOpenHashMap<Motion> MOTION = new Int2ObjectOpenHashMap<>();
+    private static final Vec3 ORTHO_VIEW = new Vec3(0, 0, 1);
+
+    /**
+     * Пул заданий: отрисовка отложенная, а игрок может сабмититься несколько раз за кадр
+     * (мир и инвентарь), поэтому у каждого сабмита свои матрицы.
+     */
+    private static final Job[] JOBS = new Job[256];
+    private static int nextJob;
+
+    // Рабочие буферы (только поток рендера)
+    private static final float[] POINTS = new float[64 * 3];
+    private static final float[] WIDTHS = new float[64];
+    private static final int[] COLORS = new int[64];
+    private static final Vector3f TMP = new Vector3f();
+    private static Matrix4f matrix;
+    private static float unit;
+
+    // ---------- Кэш геометрии ----------
+
+    private static final int HEAD_SEGMENTS = 48;
+    private static final float[] HEAD_COS = new float[HEAD_SEGMENTS + 1];
+    private static final float[] HEAD_SIN = new float[HEAD_SEGMENTS + 1];
+
+    private static final int CROWN_POINTS = 14;
+    private static final float[] CROWN_COS = new float[CROWN_POINTS + 1];
+    private static final float[] CROWN_SIN = new float[CROWN_POINTS + 1];
+
+    private static final int HORN_STEPS = 14;
+    private static final float[] HORN = new float[(HORN_STEPS + 1) * 3];
+    private static final float[] HORN_WIDTH = new float[HORN_STEPS + 1];
+
+    private static final int MEMBRANE_STEPS = 8;
+
+    private static final class WingShape {
+        final float[][] membrane = new float[4][];
+        final float[][] bones = new float[6][];
+        final float[] boneStart = new float[6];
+        final float[] boneEnd = new float[6];
+        /** root, elbow, wrist, base */
+        final float[] anchors;
+
+        WingShape(boolean demon) {
+            float[] root = {0.0f, 0.0f};
+            float[] elbow = demon ? new float[]{0.30f, -0.46f} : new float[]{0.46f, -0.36f};
+            float[] wrist = demon ? new float[]{0.62f, -0.72f} : new float[]{0.82f, -0.56f};
+            float[][] tips = demon
+                    ? new float[][]{{1.12f, -1.02f}, {1.34f, -0.28f}, {0.98f, 0.22f}, {0.54f, 0.60f}}
+                    : new float[][]{{1.35f, -0.38f}, {1.17f, 0.16f}, {0.80f, 0.46f}, {0.38f, 0.50f}};
+            float[] base = {0.04f, 0.34f};
+            float scallop = demon ? 0.46f : 0.26f;
+
+            anchors = new float[]{root[0], root[1], elbow[0], elbow[1], wrist[0], wrist[1], base[0], base[1]};
+
+            for (int f = 0; f < 4; f++) {
+                float[] from = tips[f];
+                float[] to = f < 3 ? tips[f + 1] : base;
+                float mx = (from[0] + to[0]) / 2;
+                float my = (from[1] + to[1]) / 2;
+                float cx = mx + (wrist[0] - mx) * scallop;
+                float cy = my + (wrist[1] - my) * scallop;
+                float[] edge = new float[(MEMBRANE_STEPS + 1) * 2];
+                for (int i = 0; i <= MEMBRANE_STEPS; i++) {
+                    float t = (float) i / MEMBRANE_STEPS;
+                    float u = 1 - t;
+                    edge[i * 2] = u * u * from[0] + 2 * u * t * cx + t * t * to[0];
+                    edge[i * 2 + 1] = u * u * from[1] + 2 * u * t * cy + t * t * to[1];
+                }
+                membrane[f] = edge;
+            }
+
+            bone(0, 0.030f, 0.022f, root, elbow, wrist);
+            for (int i = 0; i < 4; i++) bone(1 + i, 0.018f, 0.005f, wrist, tips[i]);
+            float[] claw = {wrist[0] + 0.08f, wrist[1] - (demon ? 0.26f : 0.15f)};
+            bone(5, 0.020f, 0.002f, wrist, claw);
         }
 
-        float width(double w) {
-            return (float) (w * unit);
+        private void bone(int index, float start, float end, float[]... joints) {
+            int perSegment = 6;
+            int count = (joints.length - 1) * perSegment + 1;
+            float[] out = new float[count * 2];
+            for (int i = 0; i < count; i++) {
+                int segment = Math.min(joints.length - 2, i / perSegment);
+                float t = (float) (i - segment * perSegment) / perSegment;
+                float[] a = joints[segment];
+                float[] b = joints[segment + 1];
+                out[i * 2] = a[0] + (b[0] - a[0]) * t;
+                out[i * 2 + 1] = a[1] + (b[1] - a[1]) * t;
+            }
+            bones[index] = out;
+            boneStart[index] = start;
+            boneEnd[index] = end;
         }
     }
 
-    private static final Map<Integer, Motion> MOTION = new HashMap<>();
+    private static final WingShape DRAGON = new WingShape(false);
+    private static final WingShape DEMON = new WingShape(true);
+
+    static {
+        for (int i = 0; i <= HEAD_SEGMENTS; i++) {
+            double a = Math.PI * 2 * i / HEAD_SEGMENTS;
+            HEAD_COS[i] = (float) Math.cos(a);
+            HEAD_SIN[i] = (float) Math.sin(a);
+        }
+        for (int i = 0; i <= CROWN_POINTS; i++) {
+            double a = Math.PI * 2 * i / CROWN_POINTS;
+            CROWN_COS[i] = (float) Math.cos(a);
+            CROWN_SIN[i] = (float) Math.sin(a);
+        }
+        for (int i = 0; i <= HORN_STEPS; i++) {
+            float t = (float) i / HORN_STEPS;
+            float u = 1 - t;
+            HORN[i * 3] = u * u * 0.14f + 2 * u * t * 0.40f + t * t * 0.27f;
+            HORN[i * 3 + 1] = u * u * -0.50f + 2 * u * t * -0.58f + t * t * -0.86f;
+            HORN[i * 3 + 2] = u * u * -0.14f + 2 * u * t * -0.16f + t * t * -0.08f;
+            HORN_WIDTH[i] = 0.045f * u + 0.003f;
+        }
+        for (int i = 0; i < JOBS.length; i++) JOBS[i] = new Job();
+    }
 
     public CosmeticsFeatureRenderer(RenderLayerParent<AvatarRenderState, PlayerModel> parent) {
         super(parent);
@@ -55,61 +160,55 @@ public class CosmeticsFeatureRenderer extends RenderLayer<AvatarRenderState, Pla
         });
     }
 
-    private static Cosmetics module() {
-        for (Module m : ModuleManager.MODULES) {
-            if (m instanceof Cosmetics cosmetics) return cosmetics;
-        }
-        return null;
-    }
-
     @Override
     public void submit(PoseStack poseStack, SubmitNodeCollector collector, int light,
                        AvatarRenderState state, float yRot, float xRot) {
-        Cosmetics cfg = module();
+        Cosmetics cfg = ModuleManager.cosmetics();
+        if (cfg == null || !cfg.isEnabled() || state.isInvisible || state.isSpectator) return;
         Minecraft mc = Minecraft.getInstance();
-        if (cfg == null || !cfg.isEnabled() || mc.player == null || mc.level == null) return;
-        if (state.isInvisible || state.isSpectator) return;
+        if (mc.player == null || mc.level == null) return;
         if (cfg.showOn.is("Self") && state.id != mc.player.getId()) return;
 
-        float s = cfg.scale.get();
-        float time = state.ageInTicks;
-        Motion motion = updateMotion(state, mc.level.getEntity(state.id));
+        Job job = JOBS[nextJob];
+        nextJob = (nextJob + 1) % JOBS.length;
 
-        if (!cfg.wings.is("Off")) {
-            boolean demon = cfg.wings.is("Demon");
-            double phase = motion.phase;
-            double intensity = motion.intensity;
+        job.cfg = cfg;
+        job.scale = cfg.scale.get();
+        job.time = state.ageInTicks;
+        job.wings = !cfg.wings.is("Off");
+        job.demon = cfg.wings.is("Demon");
+        job.head = cfg.head.get();
+        job.wisps = cfg.wisps.is("Off") ? 0 : cfg.wisps.is("3") ? 3 : 2;
+
+        job.root.set(poseStack.last().pose());
+
+        if (job.wings) {
+            Motion motion = updateMotion(state, mc.level.getEntity(state.id));
+            job.phase = motion.phase;
+            job.intensity = motion.intensity;
             poseStack.pushPose();
             getParentModel().body.translateAndRotate(poseStack);
-            emit(poseStack, collector, (g, space) -> wings(g, space, cfg, s, demon, phase, intensity));
+            job.body.set(poseStack.last().pose());
             poseStack.popPose();
         }
-
-        if (!cfg.head.is("Off")) {
-            String type = cfg.head.get();
+        if (!job.head.equals("Off")) {
             poseStack.pushPose();
             getParentModel().head.translateAndRotate(poseStack);
-            emit(poseStack, collector, (g, space) -> {
-                switch (type) {
-                    case "Halo" -> halo(g, space, cfg, s, time);
-                    case "Horns" -> horns(g, space, cfg, s);
-                    case "Crown" -> crown(g, space, cfg, s, time);
-                    case "China Hat" -> chinaHat(g, space, cfg, s);
-                    default -> { }
-                }
-            });
+            job.headMatrix.set(poseStack.last().pose());
             poseStack.popPose();
         }
 
-        if (!cfg.wisps.is("Off")) {
-            int count = Integer.parseInt(cfg.wisps.get());
-            emit(poseStack, collector, (g, space) -> wisps(g, space, cfg, s, time, count));
-        }
+        collector.submitCustomGeometry(GlowRender.IDENTITY, GlowRender.TYPE,
+                (pose, buffer) -> job.render(pose, buffer));
     }
 
     private static Motion updateMotion(AvatarRenderState state, Entity entity) {
-        if (MOTION.size() > 256) MOTION.clear();
-        Motion m = MOTION.computeIfAbsent(state.id, id -> new Motion());
+        Motion m = MOTION.get(state.id);
+        if (m == null) {
+            if (MOTION.size() > 256) MOTION.clear();
+            m = new Motion();
+            MOTION.put(state.id, m);
+        }
         long now = System.nanoTime();
         double dt = Math.min(0.1, (now - m.last) / 1.0e9);
         m.last = now;
@@ -121,235 +220,220 @@ public class CosmeticsFeatureRenderer extends RenderLayer<AvatarRenderState, Pla
         return m;
     }
 
-    private static void emit(PoseStack poseStack, SubmitNodeCollector collector,
-                             BiConsumer<GlowRender, Space> draw) {
-        Matrix4f matrix = new Matrix4f(poseStack.last().pose());
-        float unit = matrix.transformDirection(new Vector3f(1, 0, 0)).length();
-        // В инвентаре масштаб — десятки пикселей на блок и проекция ортографическая
-        Vec3 view = unit > 4.0f ? new Vec3(0, 0, 1) : null;
-        Space space = new Space(matrix, unit);
-        GlowRender.submit(collector, view, g -> draw.accept(g, space));
+    private static final class Job {
+        final Matrix4f root = new Matrix4f();
+        final Matrix4f body = new Matrix4f();
+        final Matrix4f headMatrix = new Matrix4f();
+        final GlowRender glow = new GlowRender();
+        Cosmetics cfg;
+        String head;
+        boolean wings;
+        boolean demon;
+        int wisps;
+        float scale;
+        float time;
+        double phase;
+        double intensity;
+
+        void render(PoseStack.Pose pose, VertexConsumer buffer) {
+            // В инвентаре масштаб — десятки пикселей на блок и проекция ортографическая
+            use(root);
+            glow.begin(pose, buffer, Vec3.ZERO, unit > 4.0f ? ORTHO_VIEW : null);
+
+            if (wisps > 0) wisps(glow, cfg, scale, time, wisps);
+            if (wings) {
+                use(body);
+                wings(glow, cfg, scale, demon ? DEMON : DRAGON, phase, intensity);
+            }
+            if (!head.equals("Off")) {
+                use(headMatrix);
+                switch (head) {
+                    case "Halo" -> halo(glow, cfg, scale, time);
+                    case "Horns" -> horns(glow, cfg, scale);
+                    case "Crown" -> crown(glow, cfg, scale, time);
+                    case "China Hat" -> chinaHat(glow, cfg, scale);
+                    default -> { }
+                }
+            }
+        }
+    }
+
+    private static void use(Matrix4f m) {
+        matrix = m;
+        unit = m.transformDirection(TMP.set(1, 0, 0)).length();
+    }
+
+    /** Переводит точку модели в пространство камеры и кладёт в POINTS[index]. */
+    private static void put(int index, float x, float y, float z) {
+        matrix.transformPosition(x, y, z, TMP);
+        POINTS[index * 3] = TMP.x;
+        POINTS[index * 3 + 1] = TMP.y;
+        POINTS[index * 3 + 2] = TMP.z;
+    }
+
+    private static void point(GlowRender g, int index, int color) {
+        g.vertex(POINTS[index * 3], POINTS[index * 3 + 1], POINTS[index * 3 + 2], color);
     }
 
     // ---------- Крылья ----------
 
-    private static final double[][] DRAGON_TIPS = {{1.35, -0.38}, {1.17, 0.16}, {0.80, 0.46}, {0.38, 0.50}};
-    private static final double[][] DEMON_TIPS = {{1.12, -1.02}, {1.34, -0.28}, {0.98, 0.22}, {0.54, 0.60}};
+    private static void wingPoint(int index, float[] p, int at, int side, float s,
+                                  float cos, float sin, float lift) {
+        float px = p[at];
+        float x = px * s;
+        float bend = px * px * 0.09f * s;
+        put(index,
+                side * (0.07f + x * cos),
+                0.20f + p[at + 1] * s + lift * px,
+                0.17f + x * sin - bend);
+    }
 
-    private static void wings(GlowRender g, Space space, Cosmetics cfg, float s, boolean demon,
+    private static void wings(GlowRender g, Cosmetics cfg, float s, WingShape shape,
                               double phase, double intensity) {
-        double[] root = {0.0, 0.0};
-        double[] elbow = demon ? new double[]{0.30, -0.46} : new double[]{0.46, -0.36};
-        double[] wrist = demon ? new double[]{0.62, -0.72} : new double[]{0.82, -0.56};
-        double[][] tips = demon ? DEMON_TIPS : DRAGON_TIPS;
-        double[] base = {0.04, 0.34};
-        double scallop = demon ? 0.46 : 0.26;
-
         double angle = 0.55 + Math.sin(phase) * (0.14 + 0.36 * intensity);
-        double lift = Math.sin(phase - 0.6) * 0.03;
+        float cos = (float) Math.cos(angle);
+        float sin = (float) Math.sin(angle);
+        float lift = (float) (Math.sin(phase - 0.6) * 0.03);
+        int hubColor = GlowRender.fade(cfg.palette.color(0.0f, 1.0f), 0.14f);
+        int inner = GlowRender.fade(cfg.palette.color(0.2f, 1.0f), 0.16f);
+        int hub = MEMBRANE_STEPS + 1;
 
         for (int side = -1; side <= 1; side += 2) {
             // Перепонка: фестоны между пальцами, прогнутые к запястью
-            for (int f = 0; f < tips.length; f++) {
-                double[] from = tips[f];
-                double[] to = f + 1 < tips.length ? tips[f + 1] : base;
-                double[] mid = {(from[0] + to[0]) / 2, (from[1] + to[1]) / 2};
-                double[] control = {mid[0] + (wrist[0] - mid[0]) * scallop, mid[1] + (wrist[1] - mid[1]) * scallop};
-
-                int steps = 8;
-                Vec3[] edge = new Vec3[steps + 1];
-                float[] widths = new float[steps + 1];
-                int[] colors = new int[steps + 1];
-                for (int i = 0; i <= steps; i++) {
-                    double t = (double) i / steps;
-                    double[] p = bezier(from, control, to, t);
-                    edge[i] = wing(space, p, side, s, angle, lift);
-                    widths[i] = space.width(0.011 * s);
-                    colors[i] = cfg.palette.color((float) ((f + t) / tips.length), 0.95f);
+            for (int f = 0; f < shape.membrane.length; f++) {
+                for (int i = 0; i <= MEMBRANE_STEPS; i++) {
+                    float t = (float) i / MEMBRANE_STEPS;
+                    wingPoint(i, shape.membrane[f], i * 2, side, s, cos, sin, lift);
+                    WIDTHS[i] = unit * 0.011f * s;
+                    COLORS[i] = cfg.palette.color((f + t) / shape.membrane.length, 0.95f);
                 }
-                Vec3 hub = wing(space, wrist, side, s, angle, lift);
-                int hubColor = GlowRender.fade(cfg.palette.color(0.0f, 1.0f), 0.14f);
-                for (int i = 0; i < steps; i++) {
-                    g.quad(hub, hubColor,
-                            edge[i], GlowRender.fade(colors[i], 0.32f),
-                            edge[i + 1], GlowRender.fade(colors[i + 1], 0.32f),
-                            hub, hubColor);
+                wingPoint(hub, shape.anchors, 4, side, s, cos, sin, lift);
+                for (int i = 0; i < MEMBRANE_STEPS; i++) {
+                    point(g, hub, hubColor);
+                    point(g, i, GlowRender.fade(COLORS[i], 0.32f));
+                    point(g, i + 1, GlowRender.fade(COLORS[i + 1], 0.32f));
+                    point(g, hub, hubColor);
                 }
-                g.neon(edge, widths, colors);
+                g.neon(POINTS, WIDTHS, COLORS, MEMBRANE_STEPS + 1);
             }
 
             // Внутренняя часть перепонки у спины
-            Vec3 r = wing(space, root, side, s, angle, lift);
-            Vec3 e = wing(space, elbow, side, s, angle, lift);
-            Vec3 w = wing(space, wrist, side, s, angle, lift);
-            Vec3 b = wing(space, base, side, s, angle, lift);
-            int inner = GlowRender.fade(cfg.palette.color(0.2f, 1.0f), 0.16f);
-            g.quad(r, inner, e, inner, w, inner, b, inner);
+            for (int i = 0; i < 4; i++) {
+                wingPoint(i, shape.anchors, i * 2, side, s, cos, sin, lift);
+            }
+            for (int i = 0; i < 4; i++) point(g, i, inner);
 
             // Каркас
-            bone(g, space, cfg, new double[][]{root, elbow, wrist}, side, s, angle, lift, 0.030, 0.022);
-            for (double[] tip : tips) {
-                bone(g, space, cfg, new double[][]{wrist, tip}, side, s, angle, lift, 0.018, 0.005);
+            for (int b = 0; b < shape.bones.length; b++) {
+                float[] bone = shape.bones[b];
+                int count = bone.length / 2;
+                float start = shape.boneStart[b];
+                float end = shape.boneEnd[b];
+                for (int i = 0; i < count; i++) {
+                    float along = (float) i / (count - 1);
+                    wingPoint(i, bone, i * 2, side, s, cos, sin, lift);
+                    WIDTHS[i] = unit * (start + (end - start) * along) * s;
+                    COLORS[i] = cfg.palette.color(along * 0.5f, 1.0f);
+                }
+                g.neon(POINTS, WIDTHS, COLORS, count);
             }
-            double[] claw = {wrist[0] + 0.08, wrist[1] - (demon ? 0.26 : 0.15)};
-            bone(g, space, cfg, new double[][]{wrist, claw}, side, s, angle, lift, 0.020, 0.002);
         }
-    }
-
-    private static Vec3 wing(Space space, double[] p, int side, float s, double angle, double lift) {
-        double x = p[0] * s;
-        double bend = p[0] * p[0] * 0.09 * s;
-        return space.at(
-                side * (0.07 + x * Math.cos(angle)),
-                0.20 + p[1] * s + lift * p[0],
-                0.17 + x * Math.sin(angle) - bend);
-    }
-
-    private static double[] bezier(double[] a, double[] c, double[] b, double t) {
-        double u = 1 - t;
-        return new double[]{
-                u * u * a[0] + 2 * u * t * c[0] + t * t * b[0],
-                u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]
-        };
-    }
-
-    private static void bone(GlowRender g, Space space, Cosmetics cfg, double[][] joints, int side, float s,
-                             double angle, double lift, double startWidth, double endWidth) {
-        int perSegment = 6;
-        int count = (joints.length - 1) * perSegment + 1;
-        Vec3[] points = new Vec3[count];
-        float[] widths = new float[count];
-        int[] colors = new int[count];
-        for (int i = 0; i < count; i++) {
-            int segment = Math.min(joints.length - 2, i / perSegment);
-            double t = (double) (i - segment * perSegment) / perSegment;
-            double[] a = joints[segment];
-            double[] b = joints[segment + 1];
-            double[] p = {a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t};
-            float along = (float) i / (count - 1);
-            points[i] = wing(space, p, side, s, angle, lift);
-            widths[i] = space.width((startWidth + (endWidth - startWidth) * along) * s);
-            colors[i] = cfg.palette.color(along * 0.5f, 1.0f);
-        }
-        g.neon(points, widths, colors);
     }
 
     // ---------- Голова (макушка: y = -0.5) ----------
 
-    private static Vec3 headAt(Space space, float s, double x, double y, double z) {
-        return space.at(x * s, -0.5 + (y + 0.5) * s, z * s);
+    private static void headPoint(int index, float s, float x, float y, float z) {
+        put(index, x * s, -0.5f + (y + 0.5f) * s, z * s);
     }
 
-    private static void headRing(GlowRender g, Space space, Cosmetics cfg, float s,
-                                 double radius, double y, double width, float alpha) {
-        int segments = 48;
-        Vec3[] points = new Vec3[segments + 1];
-        float[] widths = new float[segments + 1];
-        int[] colors = new int[segments + 1];
-        for (int i = 0; i <= segments; i++) {
-            double a = Math.PI * 2 * i / segments;
-            points[i] = headAt(space, s, Math.cos(a) * radius, y, Math.sin(a) * radius);
-            widths[i] = space.width(width * s);
-            colors[i] = cfg.palette.color((float) i / segments, alpha);
+    private static void headRing(GlowRender g, Cosmetics cfg, float s,
+                                 float radius, float y, float width, float alpha) {
+        for (int i = 0; i <= HEAD_SEGMENTS; i++) {
+            headPoint(i, s, HEAD_COS[i] * radius, y, HEAD_SIN[i] * radius);
+            WIDTHS[i] = unit * width * s;
+            COLORS[i] = cfg.palette.color((float) i / HEAD_SEGMENTS, alpha);
         }
-        g.neon(points, widths, colors);
+        g.neon(POINTS, WIDTHS, COLORS, HEAD_SEGMENTS + 1);
     }
 
-    private static void halo(GlowRender g, Space space, Cosmetics cfg, float s, float time) {
-        double y = -0.74 + Math.sin(time * 0.08) * 0.025;
-        headRing(g, space, cfg, s, 0.25, y, 0.022, 1.0f);
+    private static void halo(GlowRender g, Cosmetics cfg, float s, float time) {
+        float y = (float) (-0.74 + Math.sin(time * 0.08) * 0.025);
+        headRing(g, cfg, s, 0.25f, y, 0.022f, 1.0f);
     }
 
-    private static void horns(GlowRender g, Space space, Cosmetics cfg, float s) {
-        int steps = 14;
+    private static void horns(GlowRender g, Cosmetics cfg, float s) {
         for (int side = -1; side <= 1; side += 2) {
-            Vec3[] points = new Vec3[steps + 1];
-            float[] widths = new float[steps + 1];
-            int[] colors = new int[steps + 1];
-            for (int i = 0; i <= steps; i++) {
-                double t = (double) i / steps;
-                double u = 1 - t;
-                double x = u * u * 0.14 + 2 * u * t * 0.40 + t * t * 0.27;
-                double y = u * u * -0.50 + 2 * u * t * -0.58 + t * t * -0.86;
-                double z = u * u * -0.14 + 2 * u * t * -0.16 + t * t * -0.08;
-                points[i] = headAt(space, s, side * x, y, z);
-                widths[i] = space.width((0.045 * u + 0.003) * s);
-                colors[i] = cfg.palette.color((float) t * 0.5f, 1.0f);
+            for (int i = 0; i <= HORN_STEPS; i++) {
+                headPoint(i, s, side * HORN[i * 3], HORN[i * 3 + 1], HORN[i * 3 + 2]);
+                WIDTHS[i] = unit * HORN_WIDTH[i] * s;
+                COLORS[i] = cfg.palette.color((float) i / HORN_STEPS * 0.5f, 1.0f);
             }
-            g.neon(points, widths, colors);
+            g.neon(POINTS, WIDTHS, COLORS, HORN_STEPS + 1);
         }
     }
 
-    private static void crown(GlowRender g, Space space, Cosmetics cfg, float s, float time) {
-        int spikes = 7;
-        double radius = 0.25;
-        double bottom = -0.56;
-        double top = -0.63;
-        Vec3[] points = new Vec3[spikes * 2 + 1];
-        float[] widths = new float[spikes * 2 + 1];
-        int[] colors = new int[spikes * 2 + 1];
-        for (int i = 0; i <= spikes * 2; i++) {
-            double a = Math.PI * i / spikes;
-            double y = i % 2 == 0 ? top : -0.76;
-            points[i] = headAt(space, s, Math.cos(a) * radius, y, Math.sin(a) * radius);
-            widths[i] = space.width(0.010 * s);
-            colors[i] = cfg.palette.color((float) i / (spikes * 2), 1.0f);
+    private static void crown(GlowRender g, Cosmetics cfg, float s, float time) {
+        float radius = 0.25f;
+        float bottom = -0.56f;
+        int low = CROWN_POINTS + 1;
+        for (int i = 0; i <= CROWN_POINTS; i++) {
+            float x = CROWN_COS[i] * radius;
+            float z = CROWN_SIN[i] * radius;
+            headPoint(i, s, x, i % 2 == 0 ? -0.63f : -0.76f, z);
+            headPoint(low + i, s, x, bottom, z);
+            WIDTHS[i] = unit * 0.010f * s;
+            COLORS[i] = cfg.palette.color((float) i / CROWN_POINTS, 1.0f);
         }
-        for (int i = 0; i < spikes * 2; i++) {
-            double a0 = Math.PI * i / spikes;
-            double a1 = Math.PI * (i + 1) / spikes;
-            Vec3 low0 = headAt(space, s, Math.cos(a0) * radius, bottom, Math.sin(a0) * radius);
-            Vec3 low1 = headAt(space, s, Math.cos(a1) * radius, bottom, Math.sin(a1) * radius);
-            g.quad(low0, GlowRender.fade(colors[i], 0.35f), points[i], GlowRender.fade(colors[i], 0.15f),
-                    points[i + 1], GlowRender.fade(colors[i + 1], 0.15f), low1, GlowRender.fade(colors[i + 1], 0.35f));
+        for (int i = 0; i < CROWN_POINTS; i++) {
+            point(g, low + i, GlowRender.fade(COLORS[i], 0.35f));
+            point(g, i, GlowRender.fade(COLORS[i], 0.15f));
+            point(g, i + 1, GlowRender.fade(COLORS[i + 1], 0.15f));
+            point(g, low + i + 1, GlowRender.fade(COLORS[i + 1], 0.35f));
         }
-        g.neon(points, widths, colors);
-        headRing(g, space, cfg, s, radius, bottom, 0.012, 1.0f);
-        for (int i = 1; i < spikes * 2; i += 2) {
+        g.neon(POINTS, WIDTHS, COLORS, CROWN_POINTS + 1);
+        for (int i = 1; i < CROWN_POINTS; i += 2) {
             float pulse = (float) (0.75 + 0.25 * Math.sin(time * 0.15 + i));
-            g.orb(points[i], space.width(0.028 * s * pulse), colors[i]);
+            g.orb(POINTS[i * 3], POINTS[i * 3 + 1], POINTS[i * 3 + 2], unit * 0.028f * s * pulse, COLORS[i]);
         }
+        headRing(g, cfg, s, radius, bottom, 0.012f, 1.0f);
     }
 
-    private static void chinaHat(GlowRender g, Space space, Cosmetics cfg, float s) {
-        int segments = 48;
-        double radius = 0.52;
-        double rimY = -0.45;
-        Vec3 apex = headAt(space, s, 0, -0.84, 0);
-        for (int i = 0; i < segments; i++) {
-            double a0 = Math.PI * 2 * i / segments;
-            double a1 = Math.PI * 2 * (i + 1) / segments;
-            int c0 = cfg.palette.color((float) i / segments, 1.0f);
-            int c1 = cfg.palette.color((float) (i + 1) / segments, 1.0f);
-            Vec3 p0 = headAt(space, s, Math.cos(a0) * radius, rimY, Math.sin(a0) * radius);
-            Vec3 p1 = headAt(space, s, Math.cos(a1) * radius, rimY, Math.sin(a1) * radius);
-            g.quad(apex, GlowRender.fade(c0, 0.55f), p0, GlowRender.fade(c0, 0.22f),
-                    p1, GlowRender.fade(c1, 0.22f), apex, GlowRender.fade(c1, 0.55f));
+    private static void chinaHat(GlowRender g, Cosmetics cfg, float s) {
+        float radius = 0.52f;
+        float rimY = -0.45f;
+        int apex = HEAD_SEGMENTS + 1;
+        headPoint(apex, s, 0, -0.84f, 0);
+        for (int i = 0; i <= HEAD_SEGMENTS; i++) {
+            headPoint(i, s, HEAD_COS[i] * radius, rimY, HEAD_SIN[i] * radius);
+            COLORS[i] = cfg.palette.color((float) i / HEAD_SEGMENTS, 1.0f);
         }
-        headRing(g, space, cfg, s, radius, rimY, 0.014, 1.0f);
+        for (int i = 0; i < HEAD_SEGMENTS; i++) {
+            point(g, apex, GlowRender.fade(COLORS[i], 0.55f));
+            point(g, i, GlowRender.fade(COLORS[i], 0.22f));
+            point(g, i + 1, GlowRender.fade(COLORS[i + 1], 0.22f));
+            point(g, apex, GlowRender.fade(COLORS[i + 1], 0.55f));
+        }
+        headRing(g, cfg, s, radius, rimY, 0.014f, 1.0f);
     }
 
     // ---------- Сферы ----------
 
-    private static void wisps(GlowRender g, Space space, Cosmetics cfg, float s, float time, int count) {
+    private static void wisps(GlowRender g, Cosmetics cfg, float s, float time, int count) {
         int trail = 18;
         double radius = 0.62 + 0.2 * s;
         for (int w = 0; w < count; w++) {
-            float hue = (float) w / count;
-            Vec3[] points = new Vec3[trail];
-            float[] widths = new float[trail];
-            int[] colors = new int[trail];
+            int base = cfg.palette.color((float) w / count, 1.0f);
             for (int i = 0; i < trail; i++) {
                 double t = time - i * 0.9;
                 double a = t * 0.09 + Math.PI * 2 * w / count;
                 double y = 0.65 + Math.sin(t * 0.065 + w * 2.1) * 0.38;
                 float fade = 1.0f - (float) i / (trail - 1);
-                points[i] = space.at(Math.cos(a) * radius, y, Math.sin(a) * radius);
-                widths[i] = space.width(0.030 * s * fade);
-                colors[i] = GlowRender.fade(cfg.palette.color(hue, 1.0f), fade * 0.8f);
+                put(i, (float) (Math.cos(a) * radius), (float) y, (float) (Math.sin(a) * radius));
+                WIDTHS[i] = unit * 0.030f * s * fade;
+                COLORS[i] = GlowRender.fade(base, fade * 0.8f);
             }
-            g.neon(points, widths, colors);
-            g.orb(points[0], space.width(0.085 * s), cfg.palette.color(hue, 1.0f));
+            g.neon(POINTS, WIDTHS, COLORS, trail);
+            g.orb(POINTS[0], POINTS[1], POINTS[2], unit * 0.085f * s, base);
         }
     }
 }
