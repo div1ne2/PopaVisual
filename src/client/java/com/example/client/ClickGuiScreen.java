@@ -82,6 +82,8 @@ public class ClickGuiScreen extends Screen {
     private static final int COLOR_SUN            = 0xFFE68A3E;
 
     private static final int MODE_ROW_HEIGHT = 24;
+    private static final int WP_HEAD_HEIGHT = 46;
+    private static final int WP_ROW_HEIGHT = 30;
     private static final int COLOR_ROW_HEIGHT = 36;
     private static final int CHANNEL_ROW_HEIGHT = 16;
 
@@ -102,7 +104,8 @@ public class ClickGuiScreen extends Screen {
 
     private final Set<Module> expandedModules = new HashSet<>();
     private Module.Category activeCategory = Module.Category.VISUALS;
-    private int themeIndex = 0;
+    private static int themeIndex = 0;
+    private Module.BindSetting listening = null;
     private boolean offHandTab = false;
     private double scrollY = 0.0;
 
@@ -185,6 +188,8 @@ public class ClickGuiScreen extends Screen {
         final List<CardLayout> cards = new ArrayList<>();
         final List<SliderRowLayout> sliders = new ArrayList<>();
         final List<SettingRow> rows = new ArrayList<>();
+        Waypoints waypoints;
+        int wpX, wpY, wpWidth;
         final int maxScroll;
         final int clampedScroll;
 
@@ -206,6 +211,11 @@ public class ClickGuiScreen extends Screen {
     }
 
     public int accentColor() {
+        return themeColor();
+    }
+
+    /** Текущий акцент темы GUI (используется метками). */
+    public static int themeColor() {
         return ACCENT_COLORS[themeIndex % ACCENT_COLORS.length];
     }
 
@@ -340,6 +350,12 @@ public class ClickGuiScreen extends Screen {
                         snapshot.rows.add(new SettingRow(setting, cardX + 14, rowY, columnWidth - 28));
                         rowY += rowHeight(setting);
                     }
+                    if (m instanceof Waypoints wp) {
+                        snapshot.waypoints = wp;
+                        snapshot.wpX = cardX + 14;
+                        snapshot.wpY = rowY;
+                        snapshot.wpWidth = columnWidth - 28;
+                    }
                 }
                 colY[col] += getSettingsHeight(m);
             }
@@ -373,6 +389,9 @@ public class ClickGuiScreen extends Screen {
         for (Module.Setting setting : m.getSettings()) {
             if (setting.isVisible()) height += rowHeight(setting);
         }
+        if (m instanceof Waypoints wp) {
+            height += WP_HEAD_HEIGHT + Math.max(1, wp.active().size()) * WP_ROW_HEIGHT;
+        }
         return height;
     }
 
@@ -381,6 +400,7 @@ public class ClickGuiScreen extends Screen {
         if (setting instanceof Module.ColorSetting color) {
             return COLOR_ROW_HEIGHT + (color.expanded ? 3 * CHANNEL_ROW_HEIGHT : 0);
         }
+        if (setting instanceof Module.BindSetting) return MODE_ROW_HEIGHT;
         return SLIDER_ROW_HEIGHT;
     }
 
@@ -399,6 +419,14 @@ public class ClickGuiScreen extends Screen {
             text(g, "<", boxX + 7, y + 7, COLOR_TEXT_MUTED);
             text(g, ">", boxX + boxW - 7 - tw(">"), y + 7, COLOR_TEXT_MUTED);
             textC(g, mode.get(), boxX + boxW / 2.0f, y + 7, COLOR_TEXT_ACTIVE);
+        } else if (row.setting() instanceof Module.BindSetting bind) {
+            text(g, bind.name, x, y + 7, COLOR_TEXT_MUTED);
+            boolean waiting = listening == bind;
+            int boxW = 104;
+            int boxX = x + w - boxW;
+            rr(g, boxX, y + 2, boxW, 18, 6, waiting ? accent : COLOR_TAB_ACTIVE);
+            textC(g, fit("Bind: [" + (waiting ? "..." : bind.label()) + "]", boxW - 8),
+                    boxX + boxW / 2.0f, y + 7, COLOR_TEXT_ACTIVE);
         } else if (row.setting() instanceof Module.SliderSetting slider) {
             text(g, slider.name, x, y + 2, COLOR_TEXT_MUTED);
             String value = String.format(Locale.ROOT, "%.2f", slider.get());
@@ -447,7 +475,9 @@ public class ClickGuiScreen extends Screen {
         }
         boolean left = button == InputConstants.MOUSE_BUTTON_LEFT;
 
-        if (row.setting() instanceof Module.ModeSetting mode) {
+        if (row.setting() instanceof Module.BindSetting bind) {
+            if (left && mouseX >= x + w - 104) listening = bind;
+        } else if (row.setting() instanceof Module.ModeSetting mode) {
             if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
                 mode.cycle(-1);
             } else if (left) {
@@ -479,6 +509,107 @@ public class ClickGuiScreen extends Screen {
 
     private void updateSettingDrag(double mouseX) {
         draggingSetting.accept(Math.max(0.0, Math.min(1.0, (mouseX - settingDragX) / settingDragWidth)));
+    }
+
+    // ---------- Менеджер меток ----------
+
+    private String fit(String s, int maxWidth) {
+        if (tw(s) <= maxWidth) return s;
+        while (!s.isEmpty() && tw(s + "…") > maxWidth) {
+            s = s.substring(0, s.offsetByCodePoints(s.length(), -1));
+        }
+        return s + "…";
+    }
+
+    private static boolean inside(int mx, int my, int x, int y, int w, int h) {
+        return mx >= x && mx < x + w && my >= y && my < y + h;
+    }
+
+    private void drawWaypoints(GuiGraphicsExtractor g, LayoutSnapshot layout,
+                               int mouseX, int mouseY, int accent) {
+        Waypoints module = layout.waypoints;
+        if (module == null) return;
+        int x = layout.wpX;
+        int y = layout.wpY;
+        int w = layout.wpWidth;
+        int half = (w - 6) / 2;
+        List<Waypoint> list = module.active();
+
+        rr(g, x, y + 2, half, 20, 6, inside(mouseX, mouseY, x, y + 2, half, 20) ? accent : COLOR_TAB_ACTIVE);
+        textC(g, "+ Add My Pos", x + half / 2.0f, y + 8, COLOR_TEXT_ACTIVE);
+        int clearX = x + half + 6;
+        rr(g, clearX, y + 2, half, 20, 6,
+                inside(mouseX, mouseY, clearX, y + 2, half, 20) ? 0xFF8A3345 : COLOR_TAB_ACTIVE);
+        textC(g, "Clear All", clearX + half / 2.0f, y + 8, COLOR_TEXT_ACTIVE);
+
+        text(g, "Waypoints: " + list.size(), x, y + 30, COLOR_TEXT_DIM);
+
+        int rowY = y + WP_HEAD_HEIGHT - 4;
+        if (list.isEmpty()) {
+            textC(g, "No waypoints yet", x + w / 2.0f, rowY + 10, COLOR_TEXT_DIM);
+            return;
+        }
+
+        Minecraft mc = Minecraft.getInstance();
+        for (Waypoint wp : list) {
+            rr(g, x, rowY, w, WP_ROW_HEIGHT - 3, 6, COLOR_CARD_ACTIVE);
+
+            // иконка: клик меняет тип
+            if (inside(mouseX, mouseY, x + 3, rowY + 3, 20, 20)) {
+                rr(g, x + 3, rowY + 3, 20, 20, 5, COLOR_TAB_ACTIVE);
+            }
+            WaypointIcons.draw(g, wp.type, x + 7, rowY + 7, 12, 0xFF000000 | module.color(wp.type));
+
+            var pos = wp.position();
+            String info = (int) Math.floor(pos.x) + " " + (int) Math.floor(pos.y) + " " + (int) Math.floor(pos.z);
+            if (mc.player != null && mc.level != null) {
+                info += wp.dimension == mc.level.dimension()
+                        ? " · " + Math.round(mc.player.position().distanceTo(pos)) + "m"
+                        : " · other dim";
+            }
+            text(g, fit(wp.name, w - 72), x + 27, rowY + 4, wp.visible ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
+            text(g, fit(info, w - 72), x + 27, rowY + 15, COLOR_TEXT_MUTED);
+
+            // чекбокс видимости
+            int checkX = x + w - 40;
+            rr(g, checkX, rowY + 7, 13, 13, 4, wp.visible ? accent : COLOR_TOGGLE_OFF_BG);
+            if (wp.visible) dot(g, checkX + 3, rowY + 10, 7, 0xFFFFFFFF);
+
+            int removeX = x + w - 16;
+            textC(g, "X", removeX + 4, rowY + 9,
+                    inside(mouseX, mouseY, removeX - 4, rowY + 4, 18, 19) ? 0xFFFF4D6A : COLOR_TEXT_MUTED);
+            rowY += WP_ROW_HEIGHT;
+        }
+    }
+
+    private boolean clickWaypoints(LayoutSnapshot layout, int mouseX, int mouseY) {
+        Waypoints module = layout.waypoints;
+        if (module == null) return false;
+        int x = layout.wpX;
+        int y = layout.wpY;
+        int w = layout.wpWidth;
+        int half = (w - 6) / 2;
+        List<Waypoint> list = module.active();
+        int height = WP_HEAD_HEIGHT + Math.max(1, list.size()) * WP_ROW_HEIGHT;
+        if (!inside(mouseX, mouseY, x, y, w, height)) return false;
+
+        if (inside(mouseX, mouseY, x, y + 2, half, 20)) {
+            module.addMyPosition();
+            return true;
+        }
+        if (inside(mouseX, mouseY, x + half + 6, y + 2, half, 20)) {
+            module.removeAll();
+            return true;
+        }
+
+        int rowY = y + WP_HEAD_HEIGHT - 4;
+        for (Waypoint wp : list) {
+            if (inside(mouseX, mouseY, x + 3, rowY + 3, 20, 20)) wp.cycleType();
+            else if (inside(mouseX, mouseY, x + w - 44, rowY + 3, 21, 21)) wp.visible = !wp.visible;
+            else if (inside(mouseX, mouseY, x + w - 20, rowY + 3, 20, 21)) wp.remove();
+            rowY += WP_ROW_HEIGHT;
+        }
+        return true;
     }
 
     // ---------- Поиск ----------
@@ -608,6 +739,7 @@ public class ClickGuiScreen extends Screen {
             for (SettingRow row : layout.rows) {
                 drawSettingRow(graphics, row, accent);
             }
+            drawWaypoints(graphics, layout, mouseX, mouseY, accent);
         }
 
         graphics.disableScissor();
@@ -860,6 +992,13 @@ public class ClickGuiScreen extends Screen {
         int button = event.button();
         boolean left = button == InputConstants.MOUSE_BUTTON_LEFT;
 
+        // ожидание бинда перехватывает любую кнопку мыши
+        if (listening != null) {
+            listening.bind(InputConstants.Type.MOUSE.getOrCreate(button));
+            listening = null;
+            return true;
+        }
+
         int panelX = layout.panelX;
         int panelY = layout.panelY;
         int dockX = dockX();
@@ -975,6 +1114,7 @@ public class ClickGuiScreen extends Screen {
         for (SettingRow row : layout.rows) {
             if (clickSettingRow(row, mouseX, mouseY, button)) return true;
         }
+        if (left && clickWaypoints(layout, mouseX, mouseY)) return true;
 
         for (CardLayout card : layout.cards) {
             if (mouseX >= card.x && mouseX <= card.x + card.width
@@ -1060,6 +1200,16 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (listening != null) {
+            // Esc: отмена, Delete: снять бинд
+            if (!event.isEscape()) {
+                listening.bind(event.key() == InputConstants.KEY_DELETE
+                        ? InputConstants.UNKNOWN
+                        : InputConstants.getKey(event));
+            }
+            listening = null;
+            return true;
+        }
         if (!searchFocused) {
             return super.keyPressed(event);
         }
