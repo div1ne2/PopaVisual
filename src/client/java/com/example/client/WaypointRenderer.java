@@ -6,18 +6,20 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector4f;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
+import java.util.Arrays;
+import java.util.IdentityHashMap;
+import java.util.Map;
 
 public final class WaypointRenderer {
 
@@ -28,6 +30,34 @@ public final class WaypointRenderer {
 
     /** Покачивание камеры из WaypointBobMixin; без миксина остаётся единичной. */
     private static final Matrix4f BOB = new Matrix4f();
+    private static final Matrix4f MATRIX = new Matrix4f();
+    private static final Vector4f CLIP = new Vector4f();
+
+    private static final float[] BEAM_POINTS = new float[9];
+    private static final float[] BEAM_WIDTHS = new float[3];
+    private static final int[] BEAM_COLORS = new int[3];
+
+    /** Тексты плашки: пересобираются только при смене имени или числа метров. */
+    private static final class Plate {
+        String name;
+        Component title;
+        Component sub;
+        int titleWidth;
+        int subWidth;
+        long meters = -1;
+        boolean last;
+    }
+
+    private static final Map<Waypoint, Plate> PLATES = new IdentityHashMap<>();
+
+    private static final class Projected {
+        Waypoint waypoint;
+        float x, y;
+        double distanceSq;
+    }
+
+    private static Projected[] visible = new Projected[16];
+    private static int visibleCount;
 
     private WaypointRenderer() {
     }
@@ -48,74 +78,115 @@ public final class WaypointRenderer {
     // 2D-плашки
     // ==========================================
 
-    private record Projected(Waypoint waypoint, float x, float y, double distance) {
-    }
-
     private static void renderHud(Waypoints module, GuiGraphicsExtractor g, DeltaTracker delta) {
+        if (!module.isEnabled()) return;
         Minecraft mc = Minecraft.getInstance();
-        if (!module.isEnabled() || mc.level == null || mc.player == null || module.all().isEmpty()) return;
+        LocalPlayer player = mc.player;
+        if (mc.level == null || player == null || module.all().isEmpty()) return;
 
         // камера текущего кадра: извлекается до HUD, поэтому без отставания
         CameraRenderState camera = mc.gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
-        Matrix4f matrix = new Matrix4f(camera.projectionMatrix).mul(BOB).mul(camera.viewRotationMatrix);
+        MATRIX.set(camera.projectionMatrix).mul(BOB).mul(camera.viewRotationMatrix);
 
         float partialTick = delta.getGameTimeDeltaPartialTick(false);
-        Vec3 player = mc.player.getPosition(partialTick);
-        List<Projected> visible = new ArrayList<>();
+        double px = Mth.lerp(partialTick, player.xo, player.getX());
+        double py = Mth.lerp(partialTick, player.yo, player.getY());
+        double pz = Mth.lerp(partialTick, player.zo, player.getZ());
+        double max = module.maxDistance.get();
+        double maxSq = max * max;
+        int guiWidth = g.guiWidth();
+        int guiHeight = g.guiHeight();
+        int count = 0;
 
         for (Waypoint w : module.all()) {
             if (!w.visible || w.dimension != mc.level.dimension()) continue;
+            Vec3 base = w.base(mc.level, partialTick);
+            double distanceSq = base.distanceToSqr(px, py, pz);
+            if (distanceSq > maxSq) continue;
+
             Vec3 anchor = w.anchor(mc.level, partialTick);
-            double distance = player.distanceTo(w.base(mc.level, partialTick));
-            if (distance > module.maxDistance.get()) continue;
+            MATRIX.transform(CLIP.set(
+                    (float) (anchor.x - camera.pos.x),
+                    (float) (anchor.y - camera.pos.y),
+                    (float) (anchor.z - camera.pos.z), 1.0f));
+            if (CLIP.w <= 0.05f) continue; // за спиной
 
-            Vec3 rel = anchor.subtract(camera.pos);
-            Vector4f clip = matrix.transform(new Vector4f((float) rel.x, (float) rel.y, (float) rel.z, 1.0f));
-            if (clip.w <= 0.05f) continue; // за спиной
+            float x = (CLIP.x / CLIP.w * 0.5f + 0.5f) * guiWidth;
+            float y = (0.5f - CLIP.y / CLIP.w * 0.5f) * guiHeight;
+            if (x < -80 || x > guiWidth + 80 || y < -40 || y > guiHeight + 40) continue;
 
-            float x = (clip.x / clip.w * 0.5f + 0.5f) * g.guiWidth();
-            float y = (0.5f - clip.y / clip.w * 0.5f) * g.guiHeight();
-            if (x < -80 || x > g.guiWidth() + 80 || y < -40 || y > g.guiHeight() + 40) continue;
-            visible.add(new Projected(w, x, y, distance));
+            if (count == visible.length) visible = Arrays.copyOf(visible, count * 2);
+            // вставка с сортировкой: дальние рисуются первыми
+            Projected slot = visible[count] != null ? visible[count] : new Projected();
+            int i = count++;
+            while (i > 0 && visible[i - 1].distanceSq < distanceSq) {
+                visible[i] = visible[i - 1];
+                i--;
+            }
+            visible[i] = slot;
+            slot.waypoint = w;
+            slot.x = x;
+            slot.y = y;
+            slot.distanceSq = distanceSq;
         }
+        visibleCount = count;
 
-        // дальние рисуются первыми
-        visible.sort(Comparator.comparingDouble(Projected::distance).reversed());
-        for (Projected p : visible) drawPlate(module, g, mc, p);
+        if (PLATES.size() > module.all().size() + 16) PLATES.clear();
+        for (int i = 0; i < visibleCount; i++) {
+            drawPlate(module, g, mc, visible[i]);
+            visible[i].waypoint = null;
+        }
     }
 
     private static void drawPlate(Waypoints module, GuiGraphicsExtractor g, Minecraft mc, Projected p) {
-        Waypoint w = p.waypoint();
+        Waypoint w = p.waypoint;
         float anim = w.animation();
         if (anim <= 0.03f) return;
 
-        String title = w.name.length() > 24 ? w.name.substring(0, 23) + "…" : w.name;
-        String sub = Math.round(p.distance()) + "m" + (w.isLastKnown() ? " · last" : "");
-
+        double distance = Math.sqrt(p.distanceSq);
         Font font = mc.font;
-        int textWidth = Math.max(textWidth(font, title), textWidth(font, sub));
-        int width = 25 + textWidth + 7;
+        Plate plate = PLATES.get(w);
+        if (plate == null) {
+            plate = new Plate();
+            PLATES.put(w, plate);
+        }
+        if (!w.name.equals(plate.name)) {
+            plate.name = w.name;
+            plate.title = inter(w.name.length() > 24 ? w.name.substring(0, 23) + "…" : w.name);
+            plate.titleWidth = font.width(plate.title);
+        }
+        long meters = Math.round(distance);
+        boolean last = w.isLastKnown();
+        if (meters != plate.meters || last != plate.last) {
+            plate.meters = meters;
+            plate.last = last;
+            plate.sub = inter(meters + "m" + (last ? " · last" : ""));
+            plate.subWidth = font.width(plate.sub);
+        }
 
-        float distanceFactor = (float) Math.max(0.8, Math.min(1.0, 1.0 - (p.distance() - 20.0) / 900.0));
+        int width = 25 + Math.max(plate.titleWidth, plate.subWidth) + 7;
+
+        float distanceFactor = (float) Math.max(0.8, Math.min(1.0, 1.0 - (distance - 20.0) / 900.0));
         float scale = module.scale.get() * distanceFactor * (0.7f + 0.3f * anim);
         int guiScale = (int) mc.getWindow().getGuiScale();
-        float x = Math.round(p.x() * guiScale) / (float) guiScale;
-        float y = Math.round(p.y() * guiScale) / (float) guiScale;
+        float x = Math.round(p.x * guiScale) / (float) guiScale;
+        float y = Math.round(p.y * guiScale) / (float) guiScale;
 
         int color = 0xFF000000 | module.color(w.type);
         int left = -width / 2;
         int top = -PLATE_HEIGHT - 5;
+        int background = GlowRender.fade(BACKGROUND, anim);
 
         g.pose().pushMatrix();
         g.pose().translate(x, y);
         g.pose().scale(scale, scale);
 
-        SmoothIconRenderer.roundedRect(g, left, top, width, PLATE_HEIGHT, 6, GlowRender.fade(BACKGROUND, anim));
+        SmoothIconRenderer.roundedRect(g, left, top, width, PLATE_HEIGHT, 6, background);
         SmoothIconRenderer.roundedRect(g, left + 4, top + 5, 2, PLATE_HEIGHT - 10, 1, GlowRender.fade(color, anim));
         WaypointIcons.draw(g, w.type, left + 10, top + 7, 10, GlowRender.fade(color, anim));
-        drawText(g, font, title, left + 25, top + 3, GlowRender.fade(0xFFFFFFFF, anim));
-        drawText(g, font, sub, left + 25, top + 13, GlowRender.fade(0xFF9A9AA8, anim));
-        WaypointIcons.pointer(g, -5, -5, 10, 5, GlowRender.fade(BACKGROUND, anim));
+        drawText(g, font, plate.title, left + 25, top + 3, GlowRender.fade(0xFFFFFFFF, anim));
+        drawText(g, font, plate.sub, left + 25, top + 13, GlowRender.fade(0xFF9A9AA8, anim));
+        WaypointIcons.pointer(g, -5, -5, 10, 5, background);
 
         g.pose().popMatrix();
 
@@ -130,12 +201,8 @@ public final class WaypointRenderer {
         return Component.literal(text).withStyle(style -> style.withFont(INTER_FONT));
     }
 
-    private static void drawText(GuiGraphicsExtractor g, Font font, String text, int x, int y, int color) {
-        if ((color >>> 24) > 8) g.text(font, inter(text), x, y, color, false);
-    }
-
-    private static int textWidth(Font font, String text) {
-        return font.width(inter(text));
+    private static void drawText(GuiGraphicsExtractor g, Font font, Component text, int x, int y, int color) {
+        if ((color >>> 24) > 8) g.text(font, text, x, y, color, false);
     }
 
     // ==========================================
@@ -150,32 +217,45 @@ public final class WaypointRenderer {
 
         float partialTick = GlowRender.partialTick();
         float pulse = (float) (0.5 + 0.5 * Math.sin((System.currentTimeMillis() % 100_000L) / 320.0));
+        double max = module.maxDistance.get();
+        double maxSq = max * max;
+        Vec3 camera = glow.camera();
 
         for (Waypoint w : module.all()) {
             if (!w.visible || w.dimension != mc.level.dimension()) continue;
             Vec3 base = w.base(mc.level, partialTick);
-            double distance = mc.player.position().distanceTo(base);
-            if (distance > module.maxDistance.get()) continue;
+            double distanceSq = mc.player.position().distanceToSqr(base);
+            if (distanceSq > maxSq) continue;
 
             float anim = w.animation();
             int color = 0xFF000000 | module.color(w.type);
+            float x = (float) (base.x - camera.x);
+            float y = (float) (base.y - camera.y);
+            float z = (float) (base.z - camera.z);
 
             if (beam) {
+                double distance = Math.sqrt(distanceSq);
                 // вблизи луч гаснет, чтобы не мешать обзору
                 float near = (float) Math.max(0.0, Math.min(1.0, (distance - 3.0) / 8.0));
                 float thickness = (float) Math.max(1.0, distance / 60.0);
-                glow.neon(
-                        new Vec3[]{glow.local(base), glow.local(base.add(0, 24, 0)), glow.local(base.add(0, 64, 0))},
-                        new float[]{0.06f * thickness, 0.045f * thickness, 0.02f * thickness},
-                        new int[]{
-                                GlowRender.fade(color, 0.7f * anim * near),
-                                GlowRender.fade(color, 0.35f * anim * near),
-                                GlowRender.fade(color, 0.0f)
-                        });
+                for (int i = 0; i < 3; i++) {
+                    BEAM_POINTS[i * 3] = x;
+                    BEAM_POINTS[i * 3 + 2] = z;
+                }
+                BEAM_POINTS[1] = y;
+                BEAM_POINTS[4] = y + 24;
+                BEAM_POINTS[7] = y + 64;
+                BEAM_WIDTHS[0] = 0.06f * thickness;
+                BEAM_WIDTHS[1] = 0.045f * thickness;
+                BEAM_WIDTHS[2] = 0.02f * thickness;
+                BEAM_COLORS[0] = GlowRender.fade(color, 0.7f * anim * near);
+                BEAM_COLORS[1] = GlowRender.fade(color, 0.35f * anim * near);
+                BEAM_COLORS[2] = GlowRender.fade(color, 0.0f);
+                glow.neon(BEAM_POINTS, BEAM_WIDTHS, BEAM_COLORS, 3);
             }
             if (ring) {
-                int ringColor = GlowRender.fade(color, (0.5f + 0.3f * pulse) * anim);
-                glow.ring(glow.local(base.add(0, 0.05, 0)), (0.6f + 0.12f * pulse) * anim, 0.12f, i -> ringColor);
+                glow.ring(x, y + 0.05f, z, (0.6f + 0.12f * pulse) * anim, 0.12f,
+                        GlowRender.fade(color, (0.5f + 0.3f * pulse) * anim));
             }
         }
     }
