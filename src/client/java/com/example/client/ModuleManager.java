@@ -14,6 +14,9 @@ public class ModuleManager {
         MODULES.add(new TargetESP());
         MODULES.add(new ViewModel());
         MODULES.add(new Cosmetics());
+        Waypoints waypoints = new Waypoints();
+        waypoints.register();
+        MODULES.add(waypoints);
         // HUD
         MODULES.add(new WatermarkHUD());
         MODULES.add(new TargetHUD());
