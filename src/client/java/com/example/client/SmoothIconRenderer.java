@@ -140,16 +140,13 @@ public final class SmoothIconRenderer {
         blit(g, id, x, y + h - c, c, c, 0, l - r, r, r, l, l, color);
         blit(g, id, x + w - c, y + h - c, c, c, l - r, l - r, r, r, l, l, color);
 
+        // Прямые участки полностью непрозрачны: середина рисуется одним квадом на всю высоту
         if (mw > 0) {
-            blit(g, id, x + c, y, mw, c, r, 0, mid, r, l, l, color);
-            blit(g, id, x + c, y + h - c, mw, c, r, l - r, mid, r, l, l, color);
+            blit(g, id, x + c, y, mw, h, r, r, mid, mid, l, l, color);
         }
         if (mh > 0) {
-            blit(g, id, x, y + c, c, mh, 0, r, r, mid, l, l, color);
-            blit(g, id, x + w - c, y + c, c, mh, l - r, r, r, mid, l, l, color);
-        }
-        if (mw > 0 && mh > 0) {
-            blit(g, id, x + c, y + c, mw, mh, r, r, mid, mid, l, l, color);
+            blit(g, id, x, y + c, c, mh, r, r, mid, mid, l, l, color);
+            blit(g, id, x + w - c, y + c, c, mh, r, r, mid, mid, l, l, color);
         }
     }
 
