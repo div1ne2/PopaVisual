@@ -26,16 +26,21 @@ import java.util.List;
 
 public class Waypoints extends Module {
 
-    private static final double RAY_RANGE = 300.0;
-    private static final int HUD_ACCENT = 0x7B61FF;
+    private static final double ENTITY_RANGE = 200.0;
+    private static final double BLOCK_RANGE = 300.0;
     private static final int ENEMY_COLOR = 0xFF4D6A;
+    private static final int BASE_COLOR = 0x5CE08A;
     private static final int LOOT_COLOR = 0xFFC857;
 
-    public final ModeSetting placeKey = add(new ModeSetting("Place Key", "Both", "Mouse", "Keyboard"));
+    private final KeyMapping placeKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+            "key.popavisuals.waypoint", InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_MIDDLE,
+            KeyMapping.Category.register(Identifier.fromNamespaceAndPath("popavisuals", "waypoints"))));
+
+    public final BindSetting bind = add(new BindSetting("Place / Remove", placeKey));
     public final ModeSetting beam = add(new ModeSetting("Beam", "On", "Off"));
     public final ModeSetting ring = add(new ModeSetting("Ground Ring", "On", "Off"));
     public final ModeSetting accent = add(new ModeSetting("Accent", "HUD Theme", "Custom"));
-    public final ColorSetting custom = add(new ColorSetting("Color", HUD_ACCENT));
+    public final ColorSetting custom = add(new ColorSetting("Color", 0x7B61FF));
     public final SliderSetting maxDistance = add(new SliderSetting("Max Distance", 100.0f, 5000.0f, 1500.0f));
     public final SliderSetting scale = add(new SliderSetting("Scale", 0.6f, 1.8f, 1.0f));
 
@@ -54,8 +59,9 @@ public class Waypoints extends Module {
     public int color(Waypoint.Type type) {
         return switch (type) {
             case ENEMY -> ENEMY_COLOR;
+            case BASE -> BASE_COLOR;
             case LOOT -> LOOT_COLOR;
-            case POINT -> accent.is("Custom") ? custom.get() : HUD_ACCENT;
+            case POINT -> accent.is("Custom") ? custom.get() : ClickGuiScreen.themeColor() & 0xFFFFFF;
         };
     }
 
@@ -64,20 +70,10 @@ public class Waypoints extends Module {
     // ==========================================
 
     public void register() {
-        KeyMapping.Category category = KeyMapping.Category.register(
-                Identifier.fromNamespaceAndPath("popavisuals", "waypoints"));
-        KeyMapping mouseKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-                "key.popavisuals.waypoint_mouse", InputConstants.Type.MOUSE,
-                InputConstants.MOUSE_BUTTON_MIDDLE, category));
-        KeyMapping keyboardKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-                "key.popavisuals.waypoint_key", InputConstants.Type.KEYBOARD,
-                InputConstants.KEY_X, category));
-
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             boolean pressed = false;
             // клики вычитываются всегда, чтобы не копились при выключенном модуле
-            while (mouseKey.consumeClick()) pressed |= !placeKey.is("Keyboard");
-            while (keyboardKey.consumeClick()) pressed |= !placeKey.is("Mouse");
+            while (placeKey.consumeClick()) pressed = true;
 
             list.removeIf(Waypoint::isDead);
             if (client.level == null || client.player == null) return;
@@ -102,13 +98,14 @@ public class Waypoints extends Module {
         }
 
         Vec3 from = mc.player.getEyePosition(1.0f);
-        Vec3 to = from.add(mc.player.getViewVector(1.0f).scale(RAY_RANGE));
+        Vec3 to = from.add(mc.player.getViewVector(1.0f).scale(BLOCK_RANGE));
         BlockHitResult block = mc.level.clip(new ClipContext(
                 from, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
         boolean hitBlock = block.getType() != HitResult.Type.MISS;
 
         // сущность засчитывается, только если она ближе блока
-        double best = hitBlock ? from.distanceToSqr(block.getLocation()) : RAY_RANGE * RAY_RANGE;
+        double best = ENTITY_RANGE * ENTITY_RANGE;
+        if (hitBlock) best = Math.min(best, from.distanceToSqr(block.getLocation()));
         Entity target = null;
         for (Entity e : mc.level.entitiesForRendering()) {
             if (e == mc.player || !e.isAlive() || e.isSpectator()) continue;
@@ -135,7 +132,7 @@ public class Waypoints extends Module {
             list.add(w);
         } else if (hitBlock) {
             boolean loot = mc.level.getBlockEntity(block.getBlockPos()) instanceof Container;
-            list.add(new Waypoint((loot ? "Loot " : "Point ") + ++counter,
+            list.add(new Waypoint((loot ? "Loot #" : "Point #") + ++counter,
                     loot ? Waypoint.Type.LOOT : Waypoint.Type.POINT,
                     mc.level.dimension(), block.getLocation()));
         }
@@ -152,7 +149,7 @@ public class Waypoints extends Module {
         Waypoint found = null;
         double nearest = Double.MAX_VALUE;
         for (Waypoint w : list) {
-            if (w.isRemoving() || w.dimension != mc.level.dimension()) continue;
+            if (w.isRemoving() || !w.visible || w.dimension != mc.level.dimension()) continue;
             Vec3 delta = w.anchor(mc.level, 1.0f).subtract(eye);
             double dist = delta.length();
             boolean onPlate = now - w.drawnAt < 200
@@ -165,6 +162,30 @@ public class Waypoints extends Module {
             }
         }
         return found;
+    }
+
+    // ==========================================
+    // Действия из ClickGUI
+    // ==========================================
+
+    public List<Waypoint> active() {
+        return list.stream().filter(w -> !w.isRemoving()).toList();
+    }
+
+    public void addMyPosition() {
+        addPoint("Point #" + ++counter);
+    }
+
+    public void removeAll() {
+        list.forEach(Waypoint::remove);
+    }
+
+    private boolean addPoint(String name) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null) return false;
+        setEnabled(true);
+        list.add(new Waypoint(name, Waypoint.Type.POINT, mc.level.dimension(), mc.player.position()));
+        return true;
     }
 
     // ==========================================
@@ -205,11 +226,7 @@ public class Waypoints extends Module {
     }
 
     private void addHere(String name) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null) return;
-        setEnabled(true);
-        list.add(new Waypoint(name, Waypoint.Type.POINT, mc.level.dimension(), mc.player.position()));
-        say("Метка добавлена: " + name);
+        if (addPoint(name)) say("Метка добавлена: " + name);
     }
 
     private void removeByName(String name) {
@@ -224,7 +241,7 @@ public class Waypoints extends Module {
     }
 
     private void clear() {
-        list.forEach(Waypoint::remove);
+        removeAll();
         say("Все метки удалены");
     }
 
