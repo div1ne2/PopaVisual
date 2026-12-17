@@ -7,6 +7,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FontDescription;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -21,6 +23,8 @@ public final class WaypointRenderer {
 
     private static final int BACKGROUND = 0xB40F0F14;
     private static final int PLATE_HEIGHT = 24;
+    private static final FontDescription INTER_FONT =
+            new FontDescription.Resource(Identifier.fromNamespaceAndPath("popavisuals", "inter"));
 
     /** Покачивание камеры из WaypointBobMixin; без миксина остаётся единичной. */
     private static final Matrix4f BOB = new Matrix4f();
@@ -60,7 +64,7 @@ public final class WaypointRenderer {
         List<Projected> visible = new ArrayList<>();
 
         for (Waypoint w : module.all()) {
-            if (w.dimension != mc.level.dimension()) continue;
+            if (!w.visible || w.dimension != mc.level.dimension()) continue;
             Vec3 anchor = w.anchor(mc.level, partialTick);
             double distance = player.distanceTo(w.base(mc.level, partialTick));
             if (distance > module.maxDistance.get()) continue;
@@ -122,13 +126,16 @@ public final class WaypointRenderer {
         w.drawnAt = System.currentTimeMillis();
     }
 
-    // Замените тело двух методов на вызовы FontHelper
+    private static Component inter(String text) {
+        return Component.literal(text).withStyle(style -> style.withFont(INTER_FONT));
+    }
+
     private static void drawText(GuiGraphicsExtractor g, Font font, String text, int x, int y, int color) {
-        if ((color >>> 24) > 8) g.text(font, text, x, y, color, false);
+        if ((color >>> 24) > 8) g.text(font, inter(text), x, y, color, false);
     }
 
     private static int textWidth(Font font, String text) {
-        return font.width(text);
+        return font.width(inter(text));
     }
 
     // ==========================================
@@ -145,7 +152,7 @@ public final class WaypointRenderer {
         float pulse = (float) (0.5 + 0.5 * Math.sin((System.currentTimeMillis() % 100_000L) / 320.0));
 
         for (Waypoint w : module.all()) {
-            if (w.dimension != mc.level.dimension()) continue;
+            if (!w.visible || w.dimension != mc.level.dimension()) continue;
             Vec3 base = w.base(mc.level, partialTick);
             double distance = mc.player.position().distanceTo(base);
             if (distance > module.maxDistance.get()) continue;
