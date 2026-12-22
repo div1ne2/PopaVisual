@@ -243,6 +243,10 @@ public class ClickGuiScreen extends Screen {
         Waypoints waypoints;
         List<Waypoint> waypointList;
         int wpX, wpY, wpWidth;
+        boolean friends;
+        List<String> friendNames;
+        List<String> nearby;
+        int frX, frY, frWidth;
 
         void clear() {
             cards.clear();
@@ -250,6 +254,7 @@ public class ClickGuiScreen extends Screen {
             rows.clear();
             waypoints = null;
             waypointList = null;
+            friends = false;
         }
 
         CardLayout card() {
@@ -387,6 +392,12 @@ public class ClickGuiScreen extends Screen {
                     layout.waypointList = list;
                 }
                 card.settingsHeight = getSettingsHeight(m, list);
+                if (m instanceof Friends) {
+                    layout.friends = true;
+                    layout.friendNames = FriendManager.names();
+                    layout.nearby = nearbyPlayers();
+                    card.settingsHeight += friendsHeight(layout);
+                }
             }
             int step = CARD_HEIGHT + card.settingsHeight + CARD_GAP;
             if (i % 2 == 0) leftY += step;
@@ -444,6 +455,11 @@ public class ClickGuiScreen extends Screen {
                         layout.wpX = card.x + 14;
                         layout.wpY = rowY;
                         layout.wpWidth = columnWidth - 28;
+                    }
+                    if (m instanceof Friends) {
+                        layout.frX = card.x + 14;
+                        layout.frY = rowY;
+                        layout.frWidth = columnWidth - 28;
                     }
                 }
             }
@@ -754,6 +770,100 @@ public class ClickGuiScreen extends Screen {
         return true;
     }
 
+    // ---------- Друзья ----------
+
+    private static final int FR_ROW = 22;
+    private static final int FR_HEAD = 42;
+    private static final int FR_NEARBY_HEAD = 16;
+
+    private static List<String> nearbyPlayers() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null) return List.of();
+        return mc.level.players().stream()
+                .filter(p -> p != mc.player && !p.isSpectator()
+                        && !FriendManager.isFriend(p.getScoreboardName()))
+                .sorted(java.util.Comparator.comparingDouble(p -> p.distanceToSqr(mc.player)))
+                .limit(6)
+                .map(p -> p.getScoreboardName())
+                .toList();
+    }
+
+    private static int friendsHeight(Layout layout) {
+        return FR_HEAD + Math.max(1, layout.friendNames.size()) * FR_ROW
+                + FR_NEARBY_HEAD + Math.max(1, layout.nearby.size()) * FR_ROW;
+    }
+
+    private void drawFriends(GuiGraphicsExtractor g, Layout layout, int mouseX, int mouseY, int accent) {
+        if (!layout.friends) return;
+        int x = layout.frX;
+        int y = layout.frY;
+        int w = layout.frWidth;
+
+        rr(g, x, y + 2, w, 20, 6, inside(mouseX, mouseY, x, y + 2, w, 20) ? 0xFF8A3345 : COLOR_TAB_ACTIVE);
+        textC(g, "Clear All", x + w / 2.0f, y + 8, COLOR_TEXT_ACTIVE);
+        text(g, "Friends: " + layout.friendNames.size(), x, y + 30, COLOR_TEXT_DIM);
+
+        int rowY = y + FR_HEAD;
+        if (layout.friendNames.isEmpty()) {
+            textC(g, "No friends yet", x + w / 2.0f, rowY + 6, COLOR_TEXT_DIM);
+            rowY += FR_ROW;
+        }
+        for (String name : layout.friendNames) {
+            rr(g, x, rowY, w, FR_ROW - 3, 6, COLOR_CARD_ACTIVE);
+            boolean online = FriendManager.isOnline(name);
+            dot(g, x + 7, rowY + 6, 7, online ? 0xFF5CE08A : COLOR_TOGGLE_OFF_DOT);
+            text(g, fit(FriendManager.displayName(name), w - 48, rowFitCache), x + 20, rowY + 6,
+                    online ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
+            textC(g, "X", x + w - 11, rowY + 6,
+                    inside(mouseX, mouseY, x + w - 22, rowY, 22, FR_ROW - 3) ? 0xFFFF4D6A : COLOR_TEXT_MUTED);
+            rowY += FR_ROW;
+        }
+
+        text(g, "Nearby Players", x, rowY + 4, COLOR_TEXT_DIM);
+        rowY += FR_NEARBY_HEAD;
+        if (layout.nearby.isEmpty()) {
+            textC(g, "Nobody around", x + w / 2.0f, rowY + 6, COLOR_TEXT_DIM);
+        }
+        for (String name : layout.nearby) {
+            rr(g, x, rowY, w, FR_ROW - 3, 6, COLOR_CARD_ACTIVE);
+            text(g, fit(name, w - 40, rowFitCache), x + 8, rowY + 6, COLOR_TEXT_MUTED);
+            textC(g, "+", x + w - 11, rowY + 6,
+                    inside(mouseX, mouseY, x + w - 22, rowY, 22, FR_ROW - 3) ? accent : COLOR_TEXT_HOVER);
+            rowY += FR_ROW;
+        }
+    }
+
+    private boolean clickFriends(Layout layout, int mouseX, int mouseY) {
+        if (!layout.friends) return false;
+        int x = layout.frX;
+        int y = layout.frY;
+        int w = layout.frWidth;
+        if (!inside(mouseX, mouseY, x, y, w, friendsHeight(layout))) return false;
+
+        if (inside(mouseX, mouseY, x, y + 2, w, 20)) {
+            FriendManager.clear();
+            return true;
+        }
+        int rowY = y + FR_HEAD;
+        for (String name : layout.friendNames) {
+            if (inside(mouseX, mouseY, x + w - 22, rowY, 22, FR_ROW - 3)) {
+                FriendManager.remove(name);
+                return true;
+            }
+            rowY += FR_ROW;
+        }
+        if (layout.friendNames.isEmpty()) rowY += FR_ROW;
+        rowY += FR_NEARBY_HEAD;
+        for (String name : layout.nearby) {
+            if (inside(mouseX, mouseY, x + w - 22, rowY, 22, FR_ROW - 3)) {
+                FriendManager.add(name);
+                return true;
+            }
+            rowY += FR_ROW;
+        }
+        return true;
+    }
+
     // ---------- Поиск ----------
 
     private void setSearchFocused(boolean focused) {
@@ -888,6 +998,7 @@ public class ClickGuiScreen extends Screen {
                 drawSettingRow(graphics, row, accent);
             }
             drawWaypoints(graphics, layout, mouseX, mouseY, accent);
+            drawFriends(graphics, layout, mouseX, mouseY, accent);
         }
 
         graphics.disableScissor();
@@ -1261,6 +1372,7 @@ public class ClickGuiScreen extends Screen {
             if (clickSettingRow(row, mouseX, mouseY, button)) return true;
         }
         if (left && clickWaypoints(layout, mouseX, mouseY)) return true;
+        if (left && clickFriends(layout, mouseX, mouseY)) return true;
 
         for (CardLayout card : layout.cards) {
             if (mouseX >= card.x && mouseX <= card.x + card.width
