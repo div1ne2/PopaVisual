@@ -36,6 +36,7 @@ public class ExampleModClient implements ClientModInitializer {
         ModuleManager.init();
         HudDragManager.load();
         CosmeticsFeatureRenderer.register();
+        ConfigManager.init();
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (openGuiKey.consumeClick()) {
@@ -47,6 +48,10 @@ public class ExampleModClient implements ClientModInitializer {
         });
 
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
+            if (screen instanceof ClickGuiScreen) {
+                ScreenEvents.remove(screen).register(s -> ConfigManager.save());
+                return;
+            }
             if (!(screen instanceof ChatScreen)) return;
 
             HudDragManager.onChatOpened();
