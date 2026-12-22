@@ -17,13 +17,15 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector4f;
 
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 
 public final class WaypointRenderer {
 
     private static final int BACKGROUND = 0xB40F0F14;
+    private static final int LOST_COLOR = 0x8A8A96;
     private static final int PLATE_HEIGHT = 24;
     private static final FontDescription INTER_FONT =
             new FontDescription.Resource(Identifier.fromNamespaceAndPath("popavisuals", "inter"));
@@ -43,21 +45,16 @@ public final class WaypointRenderer {
         Component title;
         Component sub;
         int titleWidth;
-        int subWidth;
+        int width;
         long meters = -1;
         boolean last;
     }
 
     private static final Map<Waypoint, Plate> PLATES = new IdentityHashMap<>();
 
-    private static final class Projected {
-        Waypoint waypoint;
-        float x, y;
-        double distanceSq;
-    }
+    private record Projected(Waypoint waypoint, float x, float y, double distanceSq) {}
 
-    private static Projected[] visible = new Projected[16];
-    private static int visibleCount;
+    private static final List<Projected> VISIBLE = new ArrayList<>();
 
     private WaypointRenderer() {
     }
@@ -94,9 +91,11 @@ public final class WaypointRenderer {
         double pz = Mth.lerp(partialTick, player.zo, player.getZ());
         double max = module.maxDistance.get();
         double maxSq = max * max;
-        int guiWidth = g.guiWidth();
-        int guiHeight = g.guiHeight();
-        int count = 0;
+        // guiWidth() округлён вверх, поэтому проекция идёт от реального размера кадра
+        float guiScale = (float) mc.getWindow().getGuiScale();
+        float screenWidth = mc.getWindow().getWidth() / guiScale;
+        float screenHeight = mc.getWindow().getHeight() / guiScale;
+        VISIBLE.clear();
 
         for (Waypoint w : module.all()) {
             if (!w.visible || w.dimension != mc.level.dimension()) continue;
@@ -111,39 +110,25 @@ public final class WaypointRenderer {
                     (float) (anchor.z - camera.pos.z), 1.0f));
             if (CLIP.w <= 0.05f) continue; // за спиной
 
-            float x = (CLIP.x / CLIP.w * 0.5f + 0.5f) * guiWidth;
-            float y = (0.5f - CLIP.y / CLIP.w * 0.5f) * guiHeight;
-            if (x < -80 || x > guiWidth + 80 || y < -40 || y > guiHeight + 40) continue;
-
-            if (count == visible.length) visible = Arrays.copyOf(visible, count * 2);
-            // вставка с сортировкой: дальние рисуются первыми
-            Projected slot = visible[count] != null ? visible[count] : new Projected();
-            int i = count++;
-            while (i > 0 && visible[i - 1].distanceSq < distanceSq) {
-                visible[i] = visible[i - 1];
-                i--;
-            }
-            visible[i] = slot;
-            slot.waypoint = w;
-            slot.x = x;
-            slot.y = y;
-            slot.distanceSq = distanceSq;
+            float x = (CLIP.x / CLIP.w * 0.5f + 0.5f) * screenWidth;
+            float y = (0.5f - CLIP.y / CLIP.w * 0.5f) * screenHeight;
+            if (x < -80 || x > screenWidth + 80 || y < -40 || y > screenHeight + 40) continue;
+            VISIBLE.add(new Projected(w, x, y, distanceSq));
         }
-        visibleCount = count;
 
         if (PLATES.size() > module.all().size() + 16) PLATES.clear();
-        for (int i = 0; i < visibleCount; i++) {
-            drawPlate(module, g, mc, visible[i]);
-            visible[i].waypoint = null;
-        }
+        // дальние рисуются первыми
+        VISIBLE.sort((a, b) -> Double.compare(b.distanceSq(), a.distanceSq()));
+        for (Projected p : VISIBLE) drawPlate(module, g, mc, p);
+        VISIBLE.clear();
     }
 
     private static void drawPlate(Waypoints module, GuiGraphicsExtractor g, Minecraft mc, Projected p) {
-        Waypoint w = p.waypoint;
+        Waypoint w = p.waypoint();
         float anim = w.animation();
         if (anim <= 0.03f) return;
 
-        double distance = Math.sqrt(p.distanceSq);
+        double distance = Math.sqrt(p.distanceSq());
         Font font = mc.font;
         Plate plate = PLATES.get(w);
         if (plate == null) {
@@ -154,25 +139,30 @@ public final class WaypointRenderer {
             plate.name = w.name;
             plate.title = inter(w.name.length() > 24 ? w.name.substring(0, 23) + "…" : w.name);
             plate.titleWidth = font.width(plate.title);
+            plate.meters = -1;
         }
         long meters = Math.round(distance);
-        boolean last = w.isLastKnown();
+        boolean last = w.isEntityBound() && !w.isLive(mc.level);
         if (meters != plate.meters || last != plate.last) {
+            boolean reset = plate.meters < 0 || last != plate.last
+                    || String.valueOf(meters).length() != String.valueOf(plate.meters).length();
             plate.meters = meters;
             plate.last = last;
-            plate.sub = inter(meters + "m" + (last ? " · last" : ""));
-            plate.subWidth = font.width(plate.sub);
+            plate.sub = inter(meters + "m" + (last ? " · Last seen" : ""));
+            int width = 25 + Math.max(plate.titleWidth, font.width(plate.sub)) + 7;
+            width = (width + 3) & ~3;
+            // ширина не дрожит при смене цифр
+            plate.width = reset ? width : Math.max(plate.width, width);
         }
-
-        int width = 25 + Math.max(plate.titleWidth, plate.subWidth) + 7;
+        int width = plate.width;
 
         float distanceFactor = (float) Math.max(0.8, Math.min(1.0, 1.0 - (distance - 20.0) / 900.0));
         float scale = module.scale.get() * distanceFactor * (0.7f + 0.3f * anim);
-        int guiScale = (int) mc.getWindow().getGuiScale();
-        float x = Math.round(p.x * guiScale) / (float) guiScale;
-        float y = Math.round(p.y * guiScale) / (float) guiScale;
+        float guiScale = (float) mc.getWindow().getGuiScale();
+        float x = Math.round(p.x() * guiScale) / guiScale;
+        float y = Math.round(p.y() * guiScale) / guiScale;
 
-        int color = 0xFF000000 | module.color(w.type);
+        int color = 0xFF000000 | (last ? LOST_COLOR : module.color(w.type));
         int left = -width / 2;
         int top = -PLATE_HEIGHT - 5;
         int background = GlowRender.fade(BACKGROUND, anim);
@@ -228,7 +218,8 @@ public final class WaypointRenderer {
             if (distanceSq > maxSq) continue;
 
             float anim = w.animation();
-            int color = 0xFF000000 | module.color(w.type);
+            boolean lost = w.isEntityBound() && !w.isLive(mc.level);
+            int color = 0xFF000000 | (lost ? LOST_COLOR : module.color(w.type));
             float x = (float) (base.x - camera.x);
             float y = (float) (base.y - camera.y);
             float z = (float) (base.z - camera.z);
