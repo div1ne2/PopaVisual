@@ -12,6 +12,7 @@ import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.client.renderer.entity.player.AvatarRenderer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -163,11 +164,11 @@ public class CosmeticsFeatureRenderer extends RenderLayer<AvatarRenderState, Pla
     @Override
     public void submit(PoseStack poseStack, SubmitNodeCollector collector, int light,
                        AvatarRenderState state, float yRot, float xRot) {
-        Cosmetics cfg = ModuleManager.cosmetics();
-        if (cfg == null || !cfg.isEnabled() || state.isInvisible || state.isSpectator) return;
+        if (state.isInvisible || state.isSpectator) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return;
-        if (cfg.showOn.is("Self") && state.id != mc.player.getId()) return;
+        Cosmetics cfg = select(mc, state.id);
+        if (cfg == null) return;
 
         Job job = JOBS[nextJob];
         nextJob = (nextJob + 1) % JOBS.length;
@@ -200,6 +201,22 @@ public class CosmeticsFeatureRenderer extends RenderLayer<AvatarRenderState, Pla
 
         collector.submitCustomGeometry(GlowRender.IDENTITY, GlowRender.TYPE,
                 (pose, buffer) -> job.render(pose, buffer));
+    }
+
+    /** Чья косметика рисуется на этом игроке; null — ничья. */
+    private static Cosmetics select(Minecraft mc, int id) {
+        Cosmetics own = ModuleManager.cosmetics();
+        if (own == null) return null;
+        if (id == mc.player.getId()) return own.isEnabled() ? own : null;
+        Friends friends = Friends.instance();
+        if (friends != null && friends.isEnabled()
+                && mc.level.getEntity(id) instanceof Player p && FriendManager.isFriend(p)) {
+            // присланная другом косметика важнее моей
+            Cosmetics shared = friends.sync().cosmeticsOf(p.getScoreboardName());
+            if (shared != null) return shared;
+            if (own.isEnabled() && own.onFriends.is("On")) return own;
+        }
+        return own.isEnabled() && own.showOn.is("Everyone") ? own : null;
     }
 
     private static Motion updateMotion(AvatarRenderState state, Entity entity) {
