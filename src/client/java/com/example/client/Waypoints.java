@@ -1,5 +1,6 @@
 package com.example.client;
 
+import com.google.gson.Gson;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -10,19 +11,27 @@ import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 public class Waypoints extends Module {
 
@@ -46,6 +55,15 @@ public class Waypoints extends Module {
 
     private final List<Waypoint> list = new ArrayList<>();
     private int counter;
+
+    private record Saved(String world, String name, String type, String dimension,
+                         double x, double y, double z, boolean visible) {}
+
+    /** Все метки всех миров и серверов, как в waypoints.json. */
+    private final List<Saved> stored = new ArrayList<>();
+    /** Позиции неподвижных меток. Метки на сущностях не сохраняются. */
+    private final Map<Waypoint, Vec3> positions = new IdentityHashMap<>();
+    private String world;
 
     public Waypoints() {
         super("Waypoints", Category.VISUALS);
@@ -75,7 +93,12 @@ public class Waypoints extends Module {
             // клики вычитываются всегда, чтобы не копились при выключенном модуле
             while (placeKey.consumeClick()) pressed = true;
 
-            list.removeIf(Waypoint::isDead);
+            switchWorld(worldKey(client));
+            list.removeIf(w -> {
+                if (!w.isDead()) return false;
+                positions.remove(w);
+                return true;
+            });
             if (client.level == null || client.player == null) return;
             for (Waypoint w : list) w.track(client.level);
             if (pressed && isEnabled() && client.gui.screen() == null) onPlaceKey(client);
@@ -83,7 +106,71 @@ public class Waypoints extends Module {
 
         WaypointRenderer.register(this);
         registerCommands();
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> list.clear());
+        ClientPlayConnectionEvents.DISCONNECT.register(
+                (handler, client) -> client.execute(() -> switchWorld(null)));
+    }
+
+    // ==========================================
+    // Сохранение
+    // ==========================================
+
+    private static String worldKey(Minecraft mc) {
+        if (mc.level == null) return null;
+        if (mc.getSingleplayerServer() != null) {
+            return "sp:" + mc.getSingleplayerServer().getWorldData().getLevelName();
+        }
+        ServerData server = mc.getCurrentServer();
+        return server != null ? "mp:" + server.ip.toLowerCase(java.util.Locale.ROOT) : "other";
+    }
+
+    private void switchWorld(String next) {
+        if (Objects.equals(world, next)) return;
+        sync();
+        list.clear();
+        positions.clear();
+        world = next;
+        if (next == null) return;
+        for (Saved s : stored) {
+            if (!next.equals(s.world())) continue;
+            try {
+                Vec3 pos = new Vec3(s.x(), s.y(), s.z());
+                Waypoint w = new Waypoint(s.name(), Waypoint.Type.valueOf(s.type()),
+                        ResourceKey.create(Registries.DIMENSION, Identifier.parse(s.dimension())), pos);
+                w.visible = s.visible();
+                list.add(w);
+                positions.put(w, pos);
+                int hash = s.name().lastIndexOf('#');
+                if (hash >= 0) counter = Math.max(counter, Integer.parseInt(s.name().substring(hash + 1)));
+            } catch (RuntimeException ignored) {
+                // испорченная запись или имя вида "метка #abc"
+            }
+        }
+    }
+
+    /** Переносит метки текущего мира в общий список. */
+    private void sync() {
+        if (world == null) return;
+        stored.removeIf(s -> world.equals(s.world()));
+        for (Waypoint w : list) {
+            Vec3 p = positions.get(w);
+            if (p == null || w.isRemoving()) continue;
+            stored.add(new Saved(world, w.name, w.type.name(), w.dimension.identifier().toString(),
+                    p.x, p.y, p.z, w.visible));
+        }
+    }
+
+    public String exportJson(Gson gson) {
+        sync();
+        return gson.toJson(stored);
+    }
+
+    public void importJson(Gson gson, String json) {
+        Saved[] loaded = gson.fromJson(json, Saved[].class);
+        stored.clear();
+        if (loaded != null) Arrays.stream(loaded).filter(Objects::nonNull).forEach(stored::add);
+        list.clear();
+        positions.clear();
+        world = null; // метки появятся на следующем тике
     }
 
     // ==========================================
@@ -132,9 +219,9 @@ public class Waypoints extends Module {
             list.add(w);
         } else if (hitBlock) {
             boolean loot = mc.level.getBlockEntity(block.getBlockPos()) instanceof Container;
-            list.add(new Waypoint((loot ? "Loot #" : "Point #") + ++counter,
+            addStatic((loot ? "Loot #" : "Point #") + ++counter,
                     loot ? Waypoint.Type.LOOT : Waypoint.Type.POINT,
-                    mc.level.dimension(), block.getLocation()));
+                    mc.level.dimension(), block.getLocation());
         }
     }
 
@@ -184,8 +271,15 @@ public class Waypoints extends Module {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return false;
         setEnabled(true);
-        list.add(new Waypoint(name, Waypoint.Type.POINT, mc.level.dimension(), mc.player.position()));
+        addStatic(name, Waypoint.Type.POINT, mc.level.dimension(), mc.player.position());
         return true;
+    }
+
+    private void addStatic(String name, Waypoint.Type type, ResourceKey<Level> dimension, Vec3 pos) {
+        switchWorld(worldKey(Minecraft.getInstance()));
+        Waypoint w = new Waypoint(name, type, dimension, pos);
+        list.add(w);
+        positions.put(w, pos);
     }
 
     // ==========================================
