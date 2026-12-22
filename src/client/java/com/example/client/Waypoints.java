@@ -28,6 +28,9 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -60,6 +63,9 @@ public class Waypoints extends Module {
     /** Неподвижные метки всех миров и серверов, как в waypoints.json. */
     private final List<Saved> stored = new ArrayList<>();
     private String world;
+
+    /** Метки друзей: не сохраняются и не пересылаются дальше. */
+    private final Set<Waypoint> remote = Collections.newSetFromMap(new IdentityHashMap<>());
 
     public Waypoints() {
         super("Waypoints", Category.VISUALS);
@@ -122,6 +128,7 @@ public class Waypoints extends Module {
         if (Objects.equals(world, next)) return;
         sync();
         list.clear();
+        remote.clear();
         world = next;
         if (next == null) return;
         for (Saved s : stored) {
@@ -143,7 +150,7 @@ public class Waypoints extends Module {
         if (world == null) return;
         stored.removeIf(s -> world.equals(s.world()));
         for (Waypoint w : list) {
-            if (w.isEntityBound() || w.isRemoving()) continue;
+            if (w.isEntityBound() || w.isRemoving() || remote.contains(w)) continue;
             Vec3 p = w.position();
             stored.add(new Saved(world, w.name, w.type.name(), w.dimension.identifier().toString(),
                     p.x, p.y, p.z, w.visible));
@@ -182,6 +189,8 @@ public class Waypoints extends Module {
                 e -> (e instanceof Player || e instanceof Enemy) && e.isAlive() && !e.isSpectator(),
                 reach * reach);
         if (hit != null) {
+            Friends friends = Friends.instance();
+            if (friends != null && friends.blocksWaypoint(hit.getEntity(), bind.keyName())) return;
             toggleEntity(mc, hit.getEntity());
             return;
         }
@@ -250,6 +259,34 @@ public class Waypoints extends Module {
 
     public void removeAll() {
         list.forEach(Waypoint::remove);
+    }
+
+    public String currentWorld() {
+        return world;
+    }
+
+    /** Свои неподвижные видимые метки для отправки друзьям. */
+    public List<Waypoint> shareable() {
+        return list.stream()
+                .filter(w -> !w.isRemoving() && !w.isEntityBound() && w.visible && !remote.contains(w))
+                .toList();
+    }
+
+    public Waypoint addRemote(String name, ResourceKey<Level> dimension, Vec3 pos) {
+        Waypoint w = new Waypoint(name, Waypoint.Type.BASE, dimension, pos);
+        list.add(w);
+        remote.add(w);
+        return w;
+    }
+
+    /** Снимает Enemy-метки, следящие за друзьями. */
+    public void removeFriendEnemies() {
+        for (Waypoint w : list) {
+            if (!w.isRemoving() && w.isEntityBound() && w.type == Waypoint.Type.ENEMY
+                    && FriendManager.isFriend(w.name)) {
+                w.remove();
+            }
+        }
     }
 
     private void addStatic(String name, Waypoint.Type type, Vec3 pos) {
@@ -362,6 +399,12 @@ public class Waypoints extends Module {
         }
         if (target == null) {
             say("§cНе найден рядом: " + name);
+            return;
+        }
+        Friends friends = Friends.instance();
+        if (friends != null && friends.isEnabled() && friends.ignoreEnemy.is("On")
+                && FriendManager.isFriend(target)) {
+            say("§cЭто друг, метка Enemy не ставится");
             return;
         }
         setEnabled(true);
