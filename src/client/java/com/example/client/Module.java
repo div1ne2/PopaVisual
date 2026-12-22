@@ -97,6 +97,13 @@ public abstract class Module {
         public String get() { return options[index]; }
         public boolean is(String option) { return get().equals(option); }
         public void cycle(int step) { index = Math.floorMod(index + step, options.length); }
+
+        /** Неизвестный вариант (старый конфиг) игнорируется. */
+        public void set(String option) {
+            for (int i = 0; i < options.length; i++) {
+                if (options[i].equals(option)) index = i;
+            }
+        }
     }
 
     public static final class SliderSetting extends Setting {
@@ -112,6 +119,9 @@ public abstract class Module {
         }
 
         public float get() { return value; }
+        public void set(float v) {
+            if (Float.isFinite(v)) value = Math.max(min, Math.min(max, v));
+        }
         public float percent() { return (value - min) / (max - min); }
         public void setPercent(float t) { value = min + (max - min) * Math.max(0.0f, Math.min(1.0f, t)); }
     }
@@ -148,6 +158,15 @@ public abstract class Module {
             mapping.setKey(key);
             KeyMapping.resetMapping();
             Minecraft.getInstance().options.save();
+        }
+
+        /** Например key.keyboard.r или key.mouse.middle. */
+        public String keyName() {
+            return KeyMappingHelper.getBoundKeyOf(mapping).getName();
+        }
+
+        public void load(String keyName) {
+            if (!keyName.equals(keyName())) bind(InputConstants.getKey(keyName));
         }
 
         public String label() {
