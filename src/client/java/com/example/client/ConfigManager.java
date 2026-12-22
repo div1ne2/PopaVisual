@@ -37,6 +37,7 @@ public final class ConfigManager {
     private static final Path CONFIGS = ROOT.resolve("configs");
     private static final Path ACTIVE_FILE = ROOT.resolve("active.txt");
     private static final Path WAYPOINTS_FILE = ROOT.resolve("waypoints.json");
+    private static final Path FRIENDS_FILE = ROOT.resolve("friends.json");
 
     private static final String DEFAULT = "default";
     private static final Pattern VALID_NAME = Pattern.compile("[\\p{L}\\p{N}_-]{1,32}");
@@ -92,6 +93,7 @@ public final class ConfigManager {
             }
         }
         loadWaypoints();
+        loadFriends();
         ready = true;
         save();
     }
@@ -108,6 +110,7 @@ public final class ConfigManager {
             write(ACTIVE_FILE, active);
             Waypoints waypoints = waypoints();
             if (waypoints != null) write(WAYPOINTS_FILE, waypoints.exportJson(GSON));
+            write(FRIENDS_FILE, FriendManager.exportJson(GSON));
             return true;
         } catch (Exception e) {
             LOG.error("Ошибка сохранения конфига {}", active, e);
@@ -197,6 +200,16 @@ public final class ConfigManager {
         } catch (Exception e) {
             LOG.error("Файл меток повреждён", e);
             backup(WAYPOINTS_FILE);
+        }
+    }
+
+    private static void loadFriends() {
+        if (!Files.exists(FRIENDS_FILE)) return;
+        try {
+            FriendManager.importJson(GSON, Files.readString(FRIENDS_FILE, StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            LOG.error("Файл друзей повреждён", e);
+            backup(FRIENDS_FILE);
         }
     }
 
