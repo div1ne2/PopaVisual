@@ -1,5 +1,6 @@
 package com.example.client;
 
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -13,20 +14,22 @@ public final class Waypoint {
 
     private static final float APPEAR_MS = 220.0f;
     private static final float VANISH_MS = 180.0f;
+    private static final float HEAD_GAP = 0.4f;
 
     public final String name;
     public Type type;
     public boolean visible = true;
-    public final ResourceKey<Level> dimension;
+    public ResourceKey<Level> dimension;
 
     private final long createdAt = System.currentTimeMillis();
     private long removedAt;
 
+    /** Для метки на сущности: последняя известная позиция ног. */
     private Vec3 pos;
-    private int entityId = -1;
-    private UUID entityUuid;
-    private float anchorHeight;
-    private boolean live;
+    private UUID uuid;
+    private Entity target;
+    private float height;
+    private long heightAt;
 
     /** Прямоугольник плашки на экране в последнем кадре (GUI-пиксели). */
     float left, top, right, bottom;
@@ -40,41 +43,63 @@ public final class Waypoint {
     }
 
     public void follow(Entity entity) {
-        entityId = entity.getId();
-        entityUuid = entity.getUUID();
-        anchorHeight = entity.getBbHeight() + 0.35f;
+        uuid = entity.getUUID();
+        target = entity;
         pos = entity.position();
-        live = true;
+        height = entity.getBbHeight() + HEAD_GAP;
+        heightAt = System.nanoTime();
     }
 
-    /** Цель вне прогрузки: остаётся последняя известная позиция. */
-    public void track(Level level) {
-        if (entityUuid == null || level.dimension() != dimension) return;
-        Entity e = level.getEntity(entityId);
-        live = e != null && e.isAlive() && e.getUUID().equals(entityUuid);
-        if (live) pos = e.position();
-    }
-
-    /** Точка у ног / на блоке (для луча и кольца). */
-    public Vec3 base(Level level, float partialTick) {
-        if (live) {
-            Entity e = level.getEntity(entityId);
-            if (e != null && e.getUUID().equals(entityUuid)) return e.getPosition(partialTick);
+    /** Раз в тик: держит цель или заново находит её по UUID (entityId после перезагрузки другой). */
+    public void track(ClientLevel level) {
+        if (uuid == null) return;
+        if (!isLive(level)) target = find(level);
+        if (target != null) {
+            pos = target.position();
+            dimension = level.dimension();
         }
+    }
+
+    private Entity find(ClientLevel level) {
+        Entity player = level.getPlayerByUUID(uuid);
+        if (player != null) return player.isAlive() ? player : null;
+        for (Entity e : level.entitiesForRendering()) {
+            if (e.isAlive() && e.getUUID().equals(uuid)) return e;
+        }
+        return null;
+    }
+
+    public boolean isLive(Level level) {
+        return target != null && !target.isRemoved() && target.isAlive() && target.level() == level;
+    }
+
+    /** Точка у ног (для луча и кольца), интерполированная по кадру. */
+    public Vec3 base(Level level, float partialTick) {
+        if (isLive(level)) pos = target.getPosition(partialTick);
         return pos;
     }
 
-    /** Точка, на которую указывает плашка. */
+    /** Точка, на которую указывает плашка: над головой или сама координата. */
     public Vec3 anchor(Level level, float partialTick) {
-        return base(level, partialTick).add(0, anchorHeight, 0);
+        Vec3 base = base(level, partialTick);
+        if (uuid == null) return base;
+        if (isLive(level)) {
+            // присед и плавание меняют хитбокс мгновенно, поэтому высота сглаживается
+            long now = System.nanoTime();
+            float dt = Math.min(0.1f, (now - heightAt) / 1.0e9f);
+            heightAt = now;
+            float goal = target.getBbHeight() + HEAD_GAP;
+            height += (goal - height) * (1.0f - (float) Math.exp(-dt * 14.0f));
+        }
+        return base.add(0, height, 0);
     }
 
-    public boolean isLastKnown() {
-        return entityUuid != null && !live;
+    public boolean isEntityBound() {
+        return uuid != null;
     }
 
     public boolean isEntity(Entity entity) {
-        return entityUuid != null && entityUuid.equals(entity.getUUID());
+        return uuid != null && uuid.equals(entity.getUUID());
     }
 
     public void remove() {
