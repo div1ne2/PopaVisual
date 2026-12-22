@@ -23,6 +23,10 @@ public class ModuleManager {
         Waypoints waypoints = new Waypoints();
         waypoints.register();
         MODULES.add(waypoints);
+        // Utilities
+        Friends friends = new Friends();
+        friends.register(waypoints);
+        MODULES.add(friends);
         // HUD
         MODULES.add(new WatermarkHUD());
         MODULES.add(new TargetHUD());
