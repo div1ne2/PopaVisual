@@ -11,7 +11,6 @@ import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Util;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -281,7 +280,7 @@ public final class ConfigManager {
             }
             case "folder" -> {
                 Files.createDirectories(CONFIGS);
-                Util.getPlatform().openPath(CONFIGS);
+                openFolder(CONFIGS);
                 say("§7Открываю папку конфигов");
             }
             case "save", "load", "delete", "del" -> {
@@ -296,6 +295,12 @@ public final class ConfigManager {
             }
             default -> say("§7.cfg save|load|delete <имя> §8| §7.cfg list §8| §7.cfg folder");
         }
+    }
+
+    private static void openFolder(Path dir) throws IOException {
+        String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
+        String program = os.contains("win") ? "explorer.exe" : os.contains("mac") ? "open" : "xdg-open";
+        new ProcessBuilder(program, dir.toAbsolutePath().toString()).start();
     }
 
     private static void saveAs(String name) {
