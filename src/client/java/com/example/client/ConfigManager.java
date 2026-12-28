@@ -7,7 +7,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -69,8 +68,6 @@ public final class ConfigManager {
                 save();
             }
         });
-
-        ClientSendMessageEvents.ALLOW_CHAT.register(ConfigManager::onChat);
     }
 
     private static void startup() {
@@ -268,18 +265,15 @@ public final class ConfigManager {
     // Команды: .cfg и .config
     // ==========================================
 
-    /** false = сообщение не уходит на сервер. */
-    private static boolean onChat(String message) {
+    /** Вызывается из ChatCommands для .cfg и .config. */
+    static void onCommand(String message) {
         String[] args = message.trim().split("\\s+");
-        String prefix = args[0].toLowerCase(Locale.ROOT);
-        if (!prefix.equals(".cfg") && !prefix.equals(".config")) return true;
         try {
             command(args);
         } catch (Exception e) {
             LOG.error("Ошибка команды {}", message, e);
             say("§cОшибка, подробности в логе");
         }
-        return false;
     }
 
     private static void command(String[] args) throws IOException {
