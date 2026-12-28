@@ -4,7 +4,6 @@ import com.google.gson.Gson;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
-import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -92,7 +91,6 @@ public class Waypoints extends Module {
     /** Один раз из ModuleManager. */
     public void register() {
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
-        ClientSendMessageEvents.ALLOW_CHAT.register(this::onChat);
         ClientPlayConnectionEvents.DISCONNECT.register(
                 (handler, client) -> client.execute(() -> switchWorld(null)));
         WaypointRenderer.register(this);
@@ -317,13 +315,12 @@ public class Waypoints extends Module {
     // Команды: .wp и .waypoint
     // ==========================================
 
-    /** false = сообщение не уходит на сервер. */
-    private boolean onChat(String message) {
+    /** Вызывается из ChatCommands для .wp и .waypoint. */
+    void onCommand(String message) {
         String[] args = message.trim().split("\\s+");
-        if (!args[0].equalsIgnoreCase(".wp") && !args[0].equalsIgnoreCase(".waypoint")) return true;
 
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null) return false;
+        if (mc.player == null || mc.level == null) return;
         String action = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "";
         // исключение не должно выпустить команду в общий чат
         try {
@@ -341,7 +338,6 @@ public class Waypoints extends Module {
         } catch (RuntimeException e) {
             say("§cНе удалось выполнить команду");
         }
-        return false;
     }
 
     private void commandAdd(Minecraft mc, String[] args) {
