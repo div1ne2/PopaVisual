@@ -4,6 +4,7 @@
   "package": "com.example.client.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "ChatCommandMixin",
     "FirstPersonHandsAndItemsRendererMixin",
     "FriendGlowMixin",
     "FriendNameTagMixin"
