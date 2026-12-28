@@ -2,7 +2,6 @@ package com.example.client;
 
 import com.google.gson.Gson;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
-import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
@@ -33,7 +32,6 @@ public final class FriendManager {
     private FriendManager() {}
 
     public static void register() {
-        ClientSendMessageEvents.ALLOW_CHAT.register(FriendManager::onSend);
         ClientReceiveMessageEvents.MODIFY_GAME.register((message, overlay) -> mask(message));
         // чат игроков подписан и не изменяется: прячем оригинал и выводим копию
         ClientReceiveMessageEvents.ALLOW_CHAT.register((message, signed, sender, params, time) -> {
@@ -157,10 +155,9 @@ public final class FriendManager {
 
     // ---------- Команды ----------
 
-    /** false = сообщение не уходит на сервер. */
-    private static boolean onSend(String message) {
+    /** Вызывается из ChatCommands для .friend и .f. */
+    static void onCommand(String message) {
         String[] args = message.trim().split("\\s+");
-        if (!args[0].equalsIgnoreCase(".friend") && !args[0].equalsIgnoreCase(".f")) return true;
         String action = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "";
         String name = args.length > 2 ? args[2] : null;
         try {
@@ -195,7 +192,6 @@ public final class FriendManager {
         } catch (RuntimeException e) {
             say("§cОшибка команды");
         }
-        return false;
     }
 
     private static void say(String text) {
