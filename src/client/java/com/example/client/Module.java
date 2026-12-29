@@ -46,7 +46,7 @@ public abstract class Module {
     private static Category inferCategory(String name) {
         return switch (name) {
             case "WatermarkHUD", "TargetHUD", "CoordsHUD", "ActiveModulesHUD", "HotkeysHUD" -> Category.HUD;
-            case "JumpCircles", "Trails", "TargetESP", "ViewModel" -> Category.VISUALS;
+            case "JumpCircles", "Trails", "TargetESP", "ViewModel", "HitParticles", "DamageIndicators" -> Category.VISUALS;
             default -> Category.UTILITIES;
         };
     }
@@ -140,21 +140,81 @@ public abstract class Module {
     }
 
     public static final class ColorSetting extends Setting {
-        public boolean expanded;
+        public static final int STATIC = 0, RAINBOW = 1, WAVE = 2;
+
         private int rgb;
+        private int alpha = 255;
+        private int mode = STATIC;
+        /** HSB хранится отдельно, чтобы оттенок не терялся при нулевой насыщенности или яркости. */
+        private float hue, saturation, brightness;
+        private final float[] hsb = new float[3];
 
         public ColorSetting(String name, int rgb) {
             super(name);
-            this.rgb = rgb & 0xFFFFFF;
+            set(rgb);
         }
 
-        public int get() { return rgb; }
-        public void set(int value) { rgb = value & 0xFFFFFF; }
+        /** Текущий RGB с учётом Rainbow/Wave. */
+        public int get() {
+            if (mode == STATIC) return rgb;
+            double time = (System.currentTimeMillis() % 600_000L) / 1000.0;
+            if (mode == RAINBOW) {
+                return java.awt.Color.HSBtoRGB((float) (time / 6.0 % 1.0) + hue,
+                        Math.max(0.6f, saturation), Math.max(0.8f, brightness)) & 0xFFFFFF;
+            }
+            float wave = (float) Math.sin(time * 2.5);
+            return java.awt.Color.HSBtoRGB(hue + 0.07f * wave, saturation,
+                    brightness * (0.85f + 0.15f * wave)) & 0xFFFFFF;
+        }
+
+        public int argb() { return (alpha << 24) | get(); }
+        public int base() { return rgb; }
+        public int alpha() { return alpha; }
+        public float alphaF() { return alpha / 255.0f; }
+        public int mode() { return mode; }
+        public float hue() { return hue; }
+        public float saturation() { return saturation; }
+        public float brightness() { return brightness; }
+
+        public void setAlpha(int value) { alpha = Math.max(0, Math.min(255, value)); }
+        public void setMode(int value) { mode = Math.max(STATIC, Math.min(WAVE, value)); }
+
+        public void set(int value) {
+            rgb = value & 0xFFFFFF;
+            java.awt.Color.RGBtoHSB((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, hsb);
+            hue = hsb[0];
+            saturation = hsb[1];
+            brightness = hsb[2];
+        }
+
+        public void setHsb(float h, float s, float b) {
+            hue = clamp(h);
+            saturation = clamp(s);
+            brightness = clamp(b);
+            rgb = java.awt.Color.HSBtoRGB(hue, saturation, brightness) & 0xFFFFFF;
+        }
+
+        private static float clamp(float v) { return Math.max(0.0f, Math.min(1.0f, v)); }
+
         public int channel(int i) { return (rgb >> (16 - i * 8)) & 0xFF; }
 
         public void setChannel(int i, int v) {
             int shift = 16 - i * 8;
-            rgb = (rgb & ~(0xFF << shift)) | (Math.max(0, Math.min(255, v)) << shift);
+            set((rgb & ~(0xFF << shift)) | (Math.max(0, Math.min(255, v)) << shift));
+        }
+
+        /** Формат #AARRGGBB:режим. */
+        public String serialize() {
+            return String.format(java.util.Locale.ROOT, "#%02X%06X:%d", alpha, rgb, mode);
+        }
+
+        /** Читает и новый формат, и старый #RRGGBB. */
+        public void load(String text) {
+            String[] parts = text.replace("#", "").split(":");
+            long value = Long.parseLong(parts[0], 16);
+            set((int) value);
+            setAlpha(parts[0].length() > 6 ? (int) (value >>> 24) & 0xFF : 255);
+            setMode(parts.length > 1 ? Integer.parseInt(parts[1]) : STATIC);
         }
     }
 
@@ -216,7 +276,7 @@ public abstract class Module {
             double time = (System.currentTimeMillis() % 1_200_000L) / 1000.0;
             float flow = (float) ((phase + time * 0.25) % 1.0);
             float wave = (float) (0.5 - 0.5 * Math.cos(flow * Math.PI * 2));
-            float a = alpha * glow.get();
+            float a = alpha * glow.get() * primary.alphaF();
             int rgb = switch (mode.get()) {
                 case "Gradient" -> lerpColor(primary.get(), secondary.get(), wave);
                 case "Astolfo" -> java.awt.Color.HSBtoRGB(0.52f + 0.4f * wave, 0.55f, 1.0f);

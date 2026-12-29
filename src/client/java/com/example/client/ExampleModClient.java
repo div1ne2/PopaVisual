@@ -37,6 +37,7 @@ public class ExampleModClient implements ClientModInitializer {
         HudDragManager.load();
         CosmeticsFeatureRenderer.register();
         TrajectoryRenderer.register(ModuleManager.trajectories());
+        CombatTracker.register();
         ConfigManager.init();
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {

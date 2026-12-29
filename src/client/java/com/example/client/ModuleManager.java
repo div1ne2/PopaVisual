@@ -10,6 +10,8 @@ public class ModuleManager {
 
     private static Cosmetics cosmetics;
     private static Trajectories trajectories;
+    private static HitParticles hitParticles;
+    private static DamageIndicators damageIndicators;
 
     public static void init() {
         MODULES.clear();
@@ -26,6 +28,12 @@ public class ModuleManager {
         Waypoints waypoints = new Waypoints();
         waypoints.register();
         MODULES.add(waypoints);
+        hitParticles = new HitParticles();
+        hitParticles.register();
+        MODULES.add(hitParticles);
+        damageIndicators = new DamageIndicators();
+        damageIndicators.register();
+        MODULES.add(damageIndicators);
         // Utilities
         Friends friends = new Friends();
         friends.register(waypoints);
@@ -48,6 +56,14 @@ public class ModuleManager {
 
     public static Trajectories trajectories() {
         return trajectories;
+    }
+
+    public static HitParticles hitParticles() {
+        return hitParticles;
+    }
+
+    public static DamageIndicators damageIndicators() {
+        return damageIndicators;
     }
 
     public static void onTick() {

@@ -86,8 +86,19 @@ public class ClickGuiScreen extends Screen {
     private static final int MODE_ROW_HEIGHT = 24;
     private static final int WP_HEAD_HEIGHT = 46;
     private static final int WP_ROW_HEIGHT = 30;
-    private static final int COLOR_ROW_HEIGHT = 36;
-    private static final int CHANNEL_ROW_HEIGHT = 16;
+
+    private static final int PICKER_W = 156;
+    private static final int PICKER_H = 194;
+    private static final int PICKER_INNER = PICKER_W - 16;
+    private static final int SV_H = 80;
+    private static final int SV_Y = 22;
+    private static final int HUE_Y = SV_Y + SV_H + 6;
+    private static final int ALPHA_Y = HUE_Y + 14;
+    private static final int MODE_Y = ALPHA_Y + 14;
+    private static final int PRESET_Y = MODE_Y + 22;
+    private static final int HEX_Y = PRESET_Y + 18;
+    private static final String[] COLOR_MODES = {"Static", "Rainbow", "Wave"};
+    private static final Module.ColorSetting ACCENT = new Module.ColorSetting("Theme Accent", 0x7B61FF);
 
     private static final int[] COLOR_PRESETS = {
             0x7B61FF, 0x3B82F6, 0x38E0FF, 0x2DD4BF, 0x6EF06E, 0xFFC14D, 0xFF4D6D, 0xFFFFFF
@@ -100,8 +111,6 @@ public class ClickGuiScreen extends Screen {
             SmoothIconRenderer.Icon.DOCK_PRESETS,
             SmoothIconRenderer.Icon.DOCK_CONTRAST
     };
-    private static final String[] CHANNEL_NAMES = {"R", "G", "B"};
-    private static final int[] CHANNEL_TINTS = {0xFFFF5C6C, 0xFF5CE08A, 0xFF5C9CFF};
     private static final String[] MAIN_LABELS =
             {"Offset X", "Offset Y", "Offset Z", "Main Scale", "Rot X", "Rot Y", "Rot Z"};
     private static final String[] OFF_LABELS =
@@ -178,6 +187,8 @@ public class ClickGuiScreen extends Screen {
         Module.Setting setting;
         int x, y, width;
         final ValueText value = new ValueText();
+        int hexBits = -1;
+        String hex;
     }
 
     private static class DraggingSlider {
@@ -274,6 +285,14 @@ public class ClickGuiScreen extends Screen {
     private final Layout layoutCache = new Layout();
     private final List<Module> filtered = new ArrayList<>();
 
+    /** Открытая палитра: null — закрыта. */
+    private Module.ColorSetting picker;
+    private int pickerX, pickerY;
+    /** 0 — нет, 1 — квадрат S/B, 2 — спектр, 3 — прозрачность. */
+    private int pickerDrag;
+    private int pickerHexBits = -1;
+    private String pickerHex;
+
     public ClickGuiScreen() {
         super(Component.literal("PopaVisuals"));
         for (int i = 0; i < viewModelText.length; i++) viewModelText[i] = new ValueText();
@@ -291,7 +310,8 @@ public class ClickGuiScreen extends Screen {
         EMERALD("Emerald", 0xFF14B86E, 0xFF5CEBA8),
         CRIMSON("Crimson", 0xFFE5304F, 0xFFFF6B81),
         SUNSET("Sunset", 0xFFFF7A2F, 0xFFFF4D8D),
-        RAINBOW("Rainbow", 0, 0);
+        RAINBOW("Rainbow", 0, 0),
+        CUSTOM("Custom", 0, 0);
 
         public final String title;
         private final int primary, secondary;
@@ -324,8 +344,8 @@ public class ClickGuiScreen extends Screen {
         }
     }
 
-    private static void nextPalette() {
-        palette = Palette.values()[(palette.ordinal() + 1) % Palette.values().length];
+    public static Module.ColorSetting accentSetting() {
+        return ACCENT;
     }
 
     /** 0 — тёмная тема, 1 — светлая; меняется плавно. */
@@ -356,11 +376,19 @@ public class ClickGuiScreen extends Screen {
 
     /** Текущий акцент палитры (используется метками, HUD и эффектами). */
     public static int themeColor() {
+        if (palette == Palette.CUSTOM) {
+            // минимальная непрозрачность, чтобы интерфейс не исчез полностью
+            return (Math.max(64, ACCENT.alpha()) << 24) | ACCENT.get();
+        }
         return palette == Palette.RAINBOW ? rainbow(0.0f) : palette.primary;
     }
 
     /** Второй цвет градиента палитры. */
     public static int themeColor2() {
+        if (palette == Palette.CUSTOM) {
+            return (themeColor() & 0xFF000000) | (java.awt.Color.HSBtoRGB(ACCENT.hue() + 0.09f,
+                    ACCENT.saturation() * 0.85f, Math.min(1.0f, ACCENT.brightness() + 0.1f)) & 0xFFFFFF);
+        }
         return palette == Palette.RAINBOW ? rainbow(0.18f) : palette.secondary;
     }
 
@@ -598,9 +626,7 @@ public class ClickGuiScreen extends Screen {
     private static int rowHeight(Module.Setting setting) {
         if (setting instanceof Module.BooleanSetting) return MODE_ROW_HEIGHT;
         if (setting instanceof Module.ModeSetting) return MODE_ROW_HEIGHT;
-        if (setting instanceof Module.ColorSetting color) {
-            return COLOR_ROW_HEIGHT + (color.expanded ? 3 * CHANNEL_ROW_HEIGHT : 0);
-        }
+        if (setting instanceof Module.ColorSetting) return MODE_ROW_HEIGHT;
         if (setting instanceof Module.BindSetting) return MODE_ROW_HEIGHT;
         return SLIDER_ROW_HEIGHT;
     }
@@ -647,28 +673,18 @@ public class ClickGuiScreen extends Screen {
             text(g, value, x + w - tw(value), y + 2, COLOR_TEXT_ACTIVE);
             drawBar(g, x, y + 14, w, slider.percent(), accent);
         } else if (row.setting instanceof Module.ColorSetting color) {
-            text(g, color.name, x, y + 3, COLOR_TEXT_MUTED);
-            String label = color.expanded ? "RGB -" : "RGB +";
-            text(g, label, x + w - 18 - tw(label), y + 3, COLOR_TEXT_HOVER);
-            rr(g, x + w - 12, y + 1, 12, 12, 4, 0xFF000000 | color.get());
-
-            int step = w / COLOR_PRESETS.length;
-            for (int i = 0; i < COLOR_PRESETS.length; i++) {
-                int px = x + i * step + (step - 12) / 2;
-                if (color.get() == COLOR_PRESETS[i]) dot(g, px - 2, y + 18, 16, COLOR_TEXT_ACTIVE);
-                dot(g, px - 1, y + 19, 14, COLOR_TOGGLE_OFF_BG);
-                dot(g, px, y + 20, 12, 0xFF000000 | COLOR_PRESETS[i]);
-            }
-
-            if (color.expanded) {
-                for (int i = 0; i < 3; i++) {
-                    int cy = y + COLOR_ROW_HEIGHT + i * CHANNEL_ROW_HEIGHT;
-                    text(g, CHANNEL_NAMES[i], x, cy + 2, COLOR_TEXT_MUTED);
-                    String value = Integer.toString(color.channel(i));
-                    text(g, value, x + w - tw(value), cy + 2, COLOR_TEXT_ACTIVE);
-                    drawBar(g, x + 14, cy + 4, w - 40, color.channel(i) / 255.0f, CHANNEL_TINTS[i]);
+            text(g, color.name, x, y + 7, COLOR_TEXT_MUTED);
+            String caption = COLOR_MODES[color.mode()];
+            if (color.mode() == Module.ColorSetting.STATIC) {
+                if (row.hex == null || row.hexBits != color.base()) {
+                    row.hexBits = color.base();
+                    row.hex = String.format(Locale.ROOT, "#%06X", row.hexBits);
                 }
+                caption = row.hex;
             }
+            text(g, caption, x + w - 22 - tw(caption), y + 7, COLOR_TEXT_HOVER);
+            rr(g, x + w - 16, y + 4, 16, 16, 5, picker == color ? COLOR_TEXT_ACTIVE : COLOR_CARD_BORDER_HV);
+            rr(g, x + w - 15, y + 5, 14, 14, 4, 0xFF000000 | color.get());
         }
     }
 
@@ -702,15 +718,7 @@ public class ClickGuiScreen extends Screen {
         } else if (left && row.setting instanceof Module.SliderSetting slider) {
             startSettingDrag(x, w, mouseX, t -> slider.setPercent((float) t));
         } else if (left && row.setting instanceof Module.ColorSetting color) {
-            if (mouseY < y + 16) {
-                color.expanded = !color.expanded;
-            } else if (mouseY < y + COLOR_ROW_HEIGHT) {
-                int index = (mouseX - x) / (w / COLOR_PRESETS.length);
-                if (index < COLOR_PRESETS.length) color.set(COLOR_PRESETS[index]);
-            } else {
-                int channel = Math.min(2, (mouseY - y - COLOR_ROW_HEIGHT) / CHANNEL_ROW_HEIGHT);
-                startSettingDrag(x + 14, w - 40, mouseX, t -> color.setChannel(channel, (int) Math.round(t * 255)));
-            }
+            openPicker(color, x + w + 20, y - 40);
         }
         return true;
     }
@@ -724,6 +732,154 @@ public class ClickGuiScreen extends Screen {
 
     private void updateSettingDrag(double mouseX) {
         draggingSetting.accept(Math.max(0.0, Math.min(1.0, (mouseX - settingDragX) / settingDragWidth)));
+    }
+
+    // ---------- Палитра ----------
+
+    private void openPicker(Module.ColorSetting target, int x, int y) {
+        picker = target;
+        pickerDrag = 0;
+        pickerHexBits = -1;
+        pickerX = Math.max(4, Math.min(this.width - PICKER_W - 4, x));
+        pickerY = Math.max(4, Math.min(this.height - PICKER_H - 4, y));
+    }
+
+    private void openThemePicker(int panelX, int panelY) {
+        // стартуем с цвета текущего пресета; тема меняется только после действия пользователя
+        if (palette != Palette.CUSTOM && palette != Palette.RAINBOW) ACCENT.set(palette.primary);
+        openPicker(ACCENT, panelX + PANEL_WIDTH - 22 - 148 - PICKER_W / 2, panelY + 46);
+    }
+
+    private void closePicker() {
+        picker = null;
+        pickerDrag = 0;
+    }
+
+    private void touchTheme() {
+        if (picker == ACCENT) palette = Palette.CUSTOM;
+    }
+
+    private void drawPicker(GuiGraphicsExtractor g) {
+        if (picker == null) return;
+        g.nextStratum();
+        int x = pickerX + 8;
+        int y = pickerY;
+        float hue = picker.hue();
+        rrBorder(g, pickerX, y, PICKER_W, PICKER_H, 8, 0xFF000000 | COLOR_DOCK_BG, COLOR_CARD_BORDER_HV);
+        text(g, picker.name, x, y + 8, COLOR_TEXT_ACTIVE);
+
+        // квадрат S/B: колонки с вертикальным градиентом до чёрного
+        for (int i = 0; i < PICKER_INNER; i += 2) {
+            int top = 0xFF000000 | java.awt.Color.HSBtoRGB(hue, i / (float) (PICKER_INNER - 2), 1.0f);
+            g.fillGradient(x + i, y + SV_Y, x + i + 2, y + SV_Y + SV_H, top, 0xFF000000);
+        }
+        int cx = x + Math.round(picker.saturation() * (PICKER_INNER - 1));
+        int cy = y + SV_Y + Math.round((1.0f - picker.brightness()) * (SV_H - 1));
+        dot(g, cx - 4, cy - 4, 9, 0xFFFFFFFF);
+        dot(g, cx - 3, cy - 3, 7, 0xFF000000 | picker.base());
+
+        for (int i = 0; i < PICKER_INNER; i++) {
+            g.fill(x + i, y + HUE_Y, x + i + 1, y + HUE_Y + 8,
+                    0xFF000000 | java.awt.Color.HSBtoRGB(i / (float) PICKER_INNER, 1.0f, 1.0f));
+        }
+        int hx = x + Math.round(hue * (PICKER_INNER - 1));
+        rr(g, hx - 2, y + HUE_Y - 2, 4, 12, 2, 0xFFFFFFFF);
+
+        for (int i = 0; i < PICKER_INNER; i += 4) {
+            boolean odd = (i / 4) % 2 == 0;
+            g.fill(x + i, y + ALPHA_Y, x + i + 4, y + ALPHA_Y + 4, odd ? 0xFF808080 : 0xFFC0C0C0);
+            g.fill(x + i, y + ALPHA_Y + 4, x + i + 4, y + ALPHA_Y + 8, odd ? 0xFFC0C0C0 : 0xFF808080);
+        }
+        for (int i = 0; i < PICKER_INNER; i += 2) {
+            int alpha = i * 255 / (PICKER_INNER - 2);
+            g.fill(x + i, y + ALPHA_Y, x + i + 2, y + ALPHA_Y + 8, (alpha << 24) | picker.base());
+        }
+        int ax = x + Math.round(picker.alphaF() * (PICKER_INNER - 1));
+        rr(g, ax - 2, y + ALPHA_Y - 2, 4, 12, 2, 0xFFFFFFFF);
+
+        boolean theme = picker == ACCENT;
+        boolean custom = !theme || palette == Palette.CUSTOM;
+        int chip = (PICKER_INNER - 8) / 3;
+        for (int i = 0; i < 3; i++) {
+            int bx = x + i * (chip + 4);
+            boolean on = custom && picker.mode() == i;
+            rr(g, bx, y + MODE_Y, chip, 16, 5, on ? accentColor() : COLOR_TAB_ACTIVE);
+            textC(g, COLOR_MODES[i], bx + chip / 2.0f, y + MODE_Y + 4, on ? 0xFFFFFFFF : COLOR_TEXT_MUTED);
+        }
+
+        int count = theme ? Palette.CUSTOM.ordinal() : COLOR_PRESETS.length;
+        int step = PICKER_INNER / count;
+        for (int i = 0; i < count; i++) {
+            int px = x + i * step + (step - 12) / 2;
+            int fill;
+            boolean on;
+            if (theme) {
+                Palette p = Palette.values()[i];
+                fill = p == Palette.RAINBOW ? rainbow(0.0f) : p.primary;
+                on = palette == p;
+            } else {
+                fill = 0xFF000000 | COLOR_PRESETS[i];
+                on = picker.base() == COLOR_PRESETS[i];
+            }
+            if (on) dot(g, px - 2, y + PRESET_Y - 2, 16, COLOR_TEXT_ACTIVE);
+            dot(g, px, y + PRESET_Y, 12, fill);
+        }
+
+        int bits = (picker.alpha() << 24) | picker.base();
+        if (pickerHex == null || pickerHexBits != bits) {
+            pickerHexBits = bits;
+            pickerHex = String.format(Locale.ROOT, "#%06X  %d%%", picker.base(), Math.round(picker.alphaF() * 100));
+        }
+        text(g, pickerHex, x, y + HEX_Y, COLOR_TEXT_HOVER);
+        rr(g, x + PICKER_INNER - 24, y + HEX_Y - 2, 24, 12, 4, (picker.alpha() << 24) | picker.get());
+    }
+
+    private boolean clickPicker(int mx, int my) {
+        if (!inside(mx, my, pickerX, pickerY, PICKER_W, PICKER_H)) return false;
+        int x = pickerX + 8;
+        int y = pickerY;
+        if (inside(mx, my, x, y + SV_Y, PICKER_INNER, SV_H)) pickerDrag = 1;
+        else if (inside(mx, my, x, y + HUE_Y - 2, PICKER_INNER, 12)) pickerDrag = 2;
+        else if (inside(mx, my, x, y + ALPHA_Y - 2, PICKER_INNER, 12)) pickerDrag = 3;
+        if (pickerDrag != 0) {
+            dragPicker(mx, my);
+            return true;
+        }
+        if (inside(mx, my, x, y + MODE_Y, PICKER_INNER, 16)) {
+            int chip = (PICKER_INNER - 8) / 3;
+            picker.setMode((mx - x) / (chip + 4));
+            touchTheme();
+        } else if (inside(mx, my, x, y + PRESET_Y - 2, PICKER_INNER, 16)) {
+            boolean theme = picker == ACCENT;
+            int count = theme ? Palette.CUSTOM.ordinal() : COLOR_PRESETS.length;
+            int i = (mx - x) / (PICKER_INNER / count);
+            if (i < count) {
+                if (theme) {
+                    palette = Palette.values()[i];
+                    if (palette != Palette.RAINBOW) ACCENT.set(palette.primary);
+                    ACCENT.setMode(Module.ColorSetting.STATIC);
+                } else {
+                    picker.set(COLOR_PRESETS[i]);
+                    picker.setMode(Module.ColorSetting.STATIC);
+                }
+            }
+        }
+        return true;
+    }
+
+    private void dragPicker(double mouseX, double mouseY) {
+        float t = (float) Math.max(0.0, Math.min(1.0, (mouseX - pickerX - 8) / (PICKER_INNER - 1)));
+        if (pickerDrag == 1) {
+            float v = 1.0f - (float) ((mouseY - pickerY - SV_Y) / (SV_H - 1));
+            picker.setHsb(picker.hue(), t, v);
+            picker.setMode(Module.ColorSetting.STATIC);
+        } else if (pickerDrag == 2) {
+            // 0.999: правый край не должен перескакивать в начало спектра
+            picker.setHsb(Math.min(0.999f, t), picker.saturation(), picker.brightness());
+        } else {
+            picker.setAlpha(Math.round(t * 255));
+        }
+        touchTheme();
     }
 
     // ---------- Менеджер меток ----------
@@ -1115,6 +1271,7 @@ public class ClickGuiScreen extends Screen {
         graphics.disableScissor();
 
         drawDock(graphics, layout, mouseX, mouseY, accent);
+        drawPicker(graphics);
     }
 
     private boolean iconHover(int mouseX, int mouseY, int iconX, int panelY) {
@@ -1156,7 +1313,7 @@ public class ClickGuiScreen extends Screen {
         int paletteX = rightX - 148;
         boolean paletteHover = iconHover(mouseX, mouseY, paletteX, y);
         icon(g, SmoothIconRenderer.Icon.DROP, paletteX - 1, iconY - 1, 14, accent);
-        if (paletteHover) {
+        if (paletteHover && picker == null) {
             int w = tw(palette.title) + 12;
             int tipX = paletteX + 6 - w / 2;
             rrBorder(g, tipX, y + 43, w, 15, 5, COLOR_DOCK_BG, COLOR_DOCK_BORDER);
@@ -1396,6 +1553,15 @@ public class ClickGuiScreen extends Screen {
             return true;
         }
 
+        if (picker != null) {
+            if (clickPicker(mouseX, mouseY)) return true;
+            boolean wasTheme = picker == ACCENT;
+            closePicker();
+            if (wasTheme && iconHover(mouseX, mouseY, layout.panelX + PANEL_WIDTH - 22 - 148, layout.panelY)) {
+                return true;
+            }
+        }
+
         int panelX = layout.panelX;
         int panelY = layout.panelY;
         int dockX = dockX();
@@ -1451,7 +1617,7 @@ public class ClickGuiScreen extends Screen {
             }
 
             if (left && iconHover(mouseX, mouseY, rightX - 148, panelY)) {
-                nextPalette();
+                openThemePicker(panelX, panelY);
                 return true;
             }
 
@@ -1550,6 +1716,10 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (picker != null && pickerDrag != 0) {
+            dragPicker(event.x(), event.y());
+            return true;
+        }
         if (HudDragManager.onMouseDragged(event.x(), event.y())) {
             return true;
         }
@@ -1566,6 +1736,10 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        if (pickerDrag != 0) {
+            pickerDrag = 0;
+            return true;
+        }
         if (HudDragManager.onMouseReleased()) {
             return true;
         }
@@ -1582,6 +1756,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        closePicker();
         Layout layout = computeLayout();
         if (mouseX >= layout.panelX && mouseX <= layout.panelX + PANEL_WIDTH
                 && mouseY >= layout.contentTop && mouseY <= layout.contentBottom) {
@@ -1611,6 +1786,10 @@ public class ClickGuiScreen extends Screen {
                 bindLabels.remove(listening);
             }
             listening = null;
+            return true;
+        }
+        if (picker != null && event.isEscape()) {
+            closePicker();
             return true;
         }
         if (!searchFocused) {

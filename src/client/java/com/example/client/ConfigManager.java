@@ -130,7 +130,7 @@ public final class ConfigManager {
                 else if (s instanceof Module.ModeSetting mode) settings.addProperty(key, mode.get());
                 else if (s instanceof Module.SliderSetting slider) settings.addProperty(key, slider.get());
                 else if (s instanceof Module.ColorSetting color) {
-                    settings.addProperty(key, String.format("#%06X", color.get()));
+                    settings.addProperty(key, color.serialize());
                 } else if (s instanceof Module.BindSetting bind) settings.addProperty(key, bind.keyName());
             }
             json.add("settings", settings);
@@ -141,6 +141,7 @@ public final class ConfigManager {
         JsonObject ui = new JsonObject();
         ui.addProperty("theme", ClickGuiScreen.isLightMode() ? "light" : "dark");
         ui.addProperty("palette", ClickGuiScreen.palette().name());
+        ui.addProperty("accent", ClickGuiScreen.accentSetting().serialize());
         root.add("ui", ui);
         return root;
     }
@@ -151,6 +152,7 @@ public final class ConfigManager {
             if (ui == null) return; // старый конфиг: оставляем текущий вид
             if (ui.has("theme")) ClickGuiScreen.setLightMode("light".equals(ui.get("theme").getAsString()));
             if (ui.has("palette")) ClickGuiScreen.setPalette(ui.get("palette").getAsString());
+            if (ui.has("accent")) ClickGuiScreen.accentSetting().load(ui.get("accent").getAsString());
         } catch (Exception e) {
             LOG.warn("Неверный раздел ui", e);
         }
@@ -186,7 +188,7 @@ public final class ConfigManager {
             else if (s instanceof Module.ModeSetting mode) mode.set(value.getAsString());
             else if (s instanceof Module.SliderSetting slider) slider.set(value.getAsFloat());
             else if (s instanceof Module.ColorSetting color) {
-                color.set(Integer.parseInt(value.getAsString().replace("#", ""), 16));
+                color.load(value.getAsString());
             } else if (s instanceof Module.BindSetting bind) bind.load(value.getAsString());
         } catch (Exception e) {
             LOG.warn("Неверное значение {} / {}", m.getName(), s.name, e);
