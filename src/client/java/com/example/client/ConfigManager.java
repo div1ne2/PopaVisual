@@ -126,7 +126,8 @@ public final class ConfigManager {
             Map<String, Integer> seen = new HashMap<>();
             for (Module.Setting s : m.getSettings()) {
                 String key = key(s, seen);
-                if (s instanceof Module.ModeSetting mode) settings.addProperty(key, mode.get());
+                if (s instanceof Module.BooleanSetting flag) settings.addProperty(key, flag.get());
+                else if (s instanceof Module.ModeSetting mode) settings.addProperty(key, mode.get());
                 else if (s instanceof Module.SliderSetting slider) settings.addProperty(key, slider.get());
                 else if (s instanceof Module.ColorSetting color) {
                     settings.addProperty(key, String.format("#%06X", color.get()));
@@ -181,7 +182,8 @@ public final class ConfigManager {
 
     private static void applySetting(Module m, Module.Setting s, JsonElement value) {
         try {
-            if (s instanceof Module.ModeSetting mode) mode.set(value.getAsString());
+            if (s instanceof Module.BooleanSetting flag) flag.set(value.getAsBoolean());
+            else if (s instanceof Module.ModeSetting mode) mode.set(value.getAsString());
             else if (s instanceof Module.SliderSetting slider) slider.set(value.getAsFloat());
             else if (s instanceof Module.ColorSetting color) {
                 color.set(Integer.parseInt(value.getAsString().replace("#", ""), 16));

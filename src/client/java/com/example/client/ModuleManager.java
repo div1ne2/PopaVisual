@@ -9,6 +9,7 @@ public class ModuleManager {
     public static final List<Module> HUD_MODULES = new ArrayList<>();
 
     private static Cosmetics cosmetics;
+    private static Trajectories trajectories;
 
     public static void init() {
         MODULES.clear();
@@ -18,6 +19,8 @@ public class ModuleManager {
         MODULES.add(new Trails());
         MODULES.add(new TargetESP());
         MODULES.add(new ViewModel());
+        trajectories = new Trajectories();
+        MODULES.add(trajectories);
         cosmetics = new Cosmetics();
         MODULES.add(cosmetics);
         Waypoints waypoints = new Waypoints();
@@ -41,6 +44,10 @@ public class ModuleManager {
 
     public static Cosmetics cosmetics() {
         return cosmetics;
+    }
+
+    public static Trajectories trajectories() {
+        return trajectories;
     }
 
     public static void onTick() {

@@ -85,6 +85,19 @@ public abstract class Module {
         public void visibleWhen(BooleanSupplier condition) { visibility = condition; }
     }
 
+    public static final class BooleanSetting extends Setting {
+        private boolean value;
+
+        public BooleanSetting(String name, boolean value) {
+            super(name);
+            this.value = value;
+        }
+
+        public boolean get() { return value; }
+        public void set(boolean v) { value = v; }
+        public void toggle() { value = !value; }
+    }
+
     public static final class ModeSetting extends Setting {
         private final String[] options;
         private int index;
