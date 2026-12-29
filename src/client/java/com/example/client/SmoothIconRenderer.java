@@ -24,7 +24,9 @@ public final class SmoothIconRenderer {
         DOCK_SLIDERS,
         DOCK_LAYOUT,
         DOCK_PRESETS,
-        DOCK_CONTRAST
+        DOCK_CONTRAST,
+        MOON,
+        DROP
     }
 
     @FunctionalInterface
@@ -348,6 +350,17 @@ public final class SmoothIconRenderer {
                     double outer = ring(x, y, 32, 32, 23, 2.75);
                     double half = Math.max(circle(x, y, 32, 32, 16), x - 32);
                     return Math.min(outer, half);
+                };
+            case MOON:
+                return (x, y) -> Math.max(circle(x, y, 30, 34, 22), -circle(x, y, 43, 23, 18));
+            case DROP:
+                return (x, y) -> {
+                    double d = circle(x, y, 32, 39, 17);
+                    for (int k = 0; k <= 32; k++) {
+                        double t = k / 32.0;
+                        d = Math.min(d, circle(x, y, 32, 8 + 31 * t, 1.5 + 15.5 * t));
+                    }
+                    return d;
                 };
             default:
                 return (x, y) -> 1e9;
