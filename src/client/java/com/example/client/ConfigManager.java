@@ -137,10 +137,26 @@ public final class ConfigManager {
         }
         JsonObject root = new JsonObject();
         root.add("modules", modules);
+        JsonObject ui = new JsonObject();
+        ui.addProperty("theme", ClickGuiScreen.isLightMode() ? "light" : "dark");
+        ui.addProperty("palette", ClickGuiScreen.palette().name());
+        root.add("ui", ui);
         return root;
     }
 
+    private static void applyUi(JsonObject root) {
+        try {
+            JsonObject ui = root.getAsJsonObject("ui");
+            if (ui == null) return; // старый конфиг: оставляем текущий вид
+            if (ui.has("theme")) ClickGuiScreen.setLightMode("light".equals(ui.get("theme").getAsString()));
+            if (ui.has("palette")) ClickGuiScreen.setPalette(ui.get("palette").getAsString());
+        } catch (Exception e) {
+            LOG.warn("Неверный раздел ui", e);
+        }
+    }
+
     private static void apply(JsonObject root) {
+        applyUi(root);
         JsonObject modules = root.getAsJsonObject("modules");
         for (Module m : ModuleManager.MODULES) {
             if (!modules.has(m.getName())) continue; // нового модуля нет в старом конфиге
