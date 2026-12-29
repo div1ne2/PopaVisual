@@ -34,6 +34,9 @@ public class ModuleManager {
         damageIndicators = new DamageIndicators();
         damageIndicators.register();
         MODULES.add(damageIndicators);
+        Ambience ambience = new Ambience();
+        ambience.register();
+        MODULES.add(ambience);
         // Utilities
         Friends friends = new Friends();
         friends.register(waypoints);
