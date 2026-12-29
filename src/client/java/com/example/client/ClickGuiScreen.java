@@ -596,6 +596,7 @@ public class ClickGuiScreen extends Screen {
     }
 
     private static int rowHeight(Module.Setting setting) {
+        if (setting instanceof Module.BooleanSetting) return MODE_ROW_HEIGHT;
         if (setting instanceof Module.ModeSetting) return MODE_ROW_HEIGHT;
         if (setting instanceof Module.ColorSetting color) {
             return COLOR_ROW_HEIGHT + (color.expanded ? 3 * CHANNEL_ROW_HEIGHT : 0);
@@ -611,7 +612,13 @@ public class ClickGuiScreen extends Screen {
         int y = row.y;
         int w = row.width;
 
-        if (row.setting instanceof Module.ModeSetting mode) {
+        if (row.setting instanceof Module.BooleanSetting flag) {
+            text(g, flag.name, x, y + 7, COLOR_TEXT_MUTED);
+            int toggleX = x + w - 26;
+            pill(g, toggleX, y + 4, 26, 14, flag.get() ? accent : COLOR_TOGGLE_OFF_BG);
+            dot(g, flag.get() ? toggleX + 14 : toggleX + 2, y + 6, 10,
+                    flag.get() ? 0xFFFFFFFF : COLOR_TOGGLE_OFF_DOT);
+        } else if (row.setting instanceof Module.ModeSetting mode) {
             text(g, mode.name, x, y + 7, COLOR_TEXT_MUTED);
             int boxW = 104;
             int boxX = x + w - boxW;
@@ -681,7 +688,9 @@ public class ClickGuiScreen extends Screen {
         }
         boolean left = button == InputConstants.MOUSE_BUTTON_LEFT;
 
-        if (row.setting instanceof Module.BindSetting bind) {
+        if (row.setting instanceof Module.BooleanSetting flag) {
+            if (left) flag.toggle();
+        } else if (row.setting instanceof Module.BindSetting bind) {
             if (left && mouseX >= x + w - 104) listening = bind;
         } else if (row.setting instanceof Module.ModeSetting mode) {
             if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
