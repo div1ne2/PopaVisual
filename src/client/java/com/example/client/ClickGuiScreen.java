@@ -54,34 +54,34 @@ public class ClickGuiScreen extends Screen {
 
     private static final int SEARCH_X = 226;
     private static final int SEARCH_Y = 18;
-    private static final int SEARCH_WIDTH = 156;
+    private static final int SEARCH_WIDTH = 130;
     private static final int SEARCH_HEIGHT = 24;
     private static final int SEARCH_PAD = 10;
     private static final int SEARCH_MAX_LENGTH = 32;
 
-    private static final int COLOR_PANEL_BG       = 0xF2121117;
-    private static final int COLOR_SEPARATOR      = 0x14FFFFFF;
-    private static final int COLOR_CARD_ACTIVE    = 0xFF1D1A29;
-    private static final int COLOR_CARD_BORDER    = 0x1AFFFFFF;
-    private static final int COLOR_CARD_BORDER_HV = 0x33FFFFFF;
-    private static final int COLOR_SETTINGS_BG    = 0xFF171420;
-    private static final int COLOR_SEARCH_BG      = 0xFF1D1A29;
+    private static int COLOR_PANEL_BG = 0xF2121117;
+    private static int COLOR_SEPARATOR = 0x14FFFFFF;
+    private static int COLOR_CARD_ACTIVE = 0xFF1D1A29;
+    private static int COLOR_CARD_BORDER = 0x1AFFFFFF;
+    private static int COLOR_CARD_BORDER_HV = 0x33FFFFFF;
+    private static int COLOR_SETTINGS_BG = 0xFF171420;
+    private static int COLOR_SEARCH_BG = 0xFF1D1A29;
 
-    private static final int COLOR_TEXT_ACTIVE    = 0xFFFFFFFF;
-    private static final int COLOR_TEXT_MUTED     = 0xFF6E6B7B;
-    private static final int COLOR_TEXT_HOVER     = 0xFF9A97AA;
-    private static final int COLOR_TEXT_DIM       = 0xFF4F4B5E;
-    private static final int COLOR_DOTS_ON        = 0xFFB8B4C8;
+    private static int COLOR_TEXT_ACTIVE = 0xFFFFFFFF;
+    private static int COLOR_TEXT_MUTED = 0xFF6E6B7B;
+    private static int COLOR_TEXT_HOVER = 0xFF9A97AA;
+    private static int COLOR_TEXT_DIM = 0xFF4F4B5E;
+    private static int COLOR_DOTS_ON = 0xFFB8B4C8;
 
-    private static final int COLOR_TOGGLE_OFF_BG  = 0xFF23212C;
-    private static final int COLOR_TOGGLE_OFF_DOT = 0xFF5A5768;
+    private static int COLOR_TOGGLE_OFF_BG = 0xFF23212C;
+    private static int COLOR_TOGGLE_OFF_DOT = 0xFF5A5768;
 
-    private static final int COLOR_SLIDER_TRACK   = 0xFF2A2736;
-    private static final int COLOR_TAB_ACTIVE     = 0xFF2A2736;
+    private static int COLOR_SLIDER_TRACK = 0xFF2A2736;
+    private static int COLOR_TAB_ACTIVE = 0xFF2A2736;
 
-    private static final int COLOR_DOCK_BG        = 0xFF1A1824;
-    private static final int COLOR_DOCK_BORDER    = 0x18FFFFFF;
-    private static final int COLOR_SUN            = 0xFFE68A3E;
+    private static int COLOR_DOCK_BG = 0xFF1A1824;
+    private static int COLOR_DOCK_BORDER = 0x18FFFFFF;
+    private static int COLOR_SUN = 0xFFE68A3E;
 
     private static final int MODE_ROW_HEIGHT = 24;
     private static final int WP_HEAD_HEIGHT = 46;
@@ -91,13 +91,6 @@ public class ClickGuiScreen extends Screen {
 
     private static final int[] COLOR_PRESETS = {
             0x7B61FF, 0x3B82F6, 0x38E0FF, 0x2DD4BF, 0x6EF06E, 0xFFC14D, 0xFF4D6D, 0xFFFFFF
-    };
-
-    public static final int[] ACCENT_COLORS = {
-            0xFF7B4DFF,
-            0xFF3B82F6,
-            0xFF2DD4BF,
-            0xFFEC4899
     };
 
     private static final Module.Category[] CATEGORIES = Module.Category.values();
@@ -144,7 +137,6 @@ public class ClickGuiScreen extends Screen {
 
     private final Set<Module> expandedModules = new HashSet<>();
     private Module.Category activeCategory = Module.Category.VISUALS;
-    private static int themeIndex = 0;
     private Module.BindSetting listening = null;
     private boolean offHandTab = false;
     private double scrollY = 0.0;
@@ -291,9 +283,109 @@ public class ClickGuiScreen extends Screen {
         return themeColor();
     }
 
-    /** Текущий акцент темы GUI (используется метками). */
+    // ---------- Тема и палитра ----------
+
+    public enum Palette {
+        PURPLE("Purple", 0xFF7B61FF, 0xFFB45CFF),
+        CYBER("Cyber Blue", 0xFF2F8CFF, 0xFF36E0FF),
+        EMERALD("Emerald", 0xFF14B86E, 0xFF5CEBA8),
+        CRIMSON("Crimson", 0xFFE5304F, 0xFFFF6B81),
+        SUNSET("Sunset", 0xFFFF7A2F, 0xFFFF4D8D),
+        RAINBOW("Rainbow", 0, 0);
+
+        public final String title;
+        private final int primary, secondary;
+
+        Palette(String title, int primary, int secondary) {
+            this.title = title;
+            this.primary = primary;
+            this.secondary = secondary;
+        }
+    }
+
+    /** Тёмные и светлые значения в одном порядке с refreshColors(). */
+    private static final int[] DARK = {0xDC101016, 0x14FFFFFF, 0xFF1D1A29, 0x1AFFFFFF, 0x33FFFFFF, 0xFF171420, 0xFF1D1A29, 0xFFFFFFFF, 0xFF6E6B7B, 0xFF9A97AA, 0xFF4F4B5E, 0xFFB8B4C8, 0xFF23212C, 0xFF5A5768, 0xFF2A2736, 0xFF2A2736, 0xFF1A1824, 0x18FFFFFF, 0xFFE68A3E};
+    private static final int[] LIGHT = {0xEBF0F2F8, 0x1A1A1C2E, 0xFFFFFFFF, 0x1F1A1C2E, 0x401A1C2E, 0xFFE6E8F1, 0xFFFFFFFF, 0xFF17182A, 0xFF656879, 0xFF3D4053, 0xFF8B8EA0, 0xFF555870, 0xFFD3D6E2, 0xFFFFFFFF, 0xFFD3D6E2, 0xFFD9DCE8, 0xFAFFFFFF, 0x1F1A1C2E, 0xFFD9772B};
+
+    private static boolean lightMode = false;
+    private static Palette palette = Palette.PURPLE;
+    private static float themeT = 0.0f;
+    private static long themeNano = 0L;
+
+    public static boolean isLightMode() { return lightMode; }
+
+    public static void setLightMode(boolean light) { lightMode = light; }
+
+    public static Palette palette() { return palette; }
+
+    public static void setPalette(String name) {
+        for (Palette p : Palette.values()) {
+            if (p.name().equalsIgnoreCase(name)) palette = p;
+        }
+    }
+
+    private static void nextPalette() {
+        palette = Palette.values()[(palette.ordinal() + 1) % Palette.values().length];
+    }
+
+    /** 0 — тёмная тема, 1 — светлая; меняется плавно. */
+    public static float lightAmount() {
+        long now = System.nanoTime();
+        float dt = Math.min(0.1f, (now - themeNano) / 1_000_000_000.0f);
+        themeNano = now;
+        float goal = lightMode ? 1.0f : 0.0f;
+        themeT += (goal - themeT) * (1.0f - (float) Math.exp(-12.0f * dt));
+        if (Math.abs(goal - themeT) < 0.005f) themeT = goal;
+        return themeT;
+    }
+
+    public static int mix(int a, int b, float t) {
+        int result = 0;
+        for (int shift = 0; shift < 32; shift += 8) {
+            int ca = (a >>> shift) & 0xFF;
+            int cb = (b >>> shift) & 0xFF;
+            result |= Math.round(ca + (cb - ca) * t) << shift;
+        }
+        return result;
+    }
+
+    private static int rainbow(float offset) {
+        float hue = (System.currentTimeMillis() % 6000L) / 6000.0f + offset;
+        return 0xFF000000 | java.awt.Color.HSBtoRGB(hue, 0.6f, 1.0f);
+    }
+
+    /** Текущий акцент палитры (используется метками, HUD и эффектами). */
     public static int themeColor() {
-        return ACCENT_COLORS[themeIndex % ACCENT_COLORS.length];
+        return palette == Palette.RAINBOW ? rainbow(0.0f) : palette.primary;
+    }
+
+    /** Второй цвет градиента палитры. */
+    public static int themeColor2() {
+        return palette == Palette.RAINBOW ? rainbow(0.18f) : palette.secondary;
+    }
+
+    private static void refreshColors() {
+        float t = lightAmount();
+        int i = 0;
+        COLOR_PANEL_BG = mix(DARK[0], LIGHT[0], t);
+        COLOR_SEPARATOR = mix(DARK[1], LIGHT[1], t);
+        COLOR_CARD_ACTIVE = mix(DARK[2], LIGHT[2], t);
+        COLOR_CARD_BORDER = mix(DARK[3], LIGHT[3], t);
+        COLOR_CARD_BORDER_HV = mix(DARK[4], LIGHT[4], t);
+        COLOR_SETTINGS_BG = mix(DARK[5], LIGHT[5], t);
+        COLOR_SEARCH_BG = mix(DARK[6], LIGHT[6], t);
+        COLOR_TEXT_ACTIVE = mix(DARK[7], LIGHT[7], t);
+        COLOR_TEXT_MUTED = mix(DARK[8], LIGHT[8], t);
+        COLOR_TEXT_HOVER = mix(DARK[9], LIGHT[9], t);
+        COLOR_TEXT_DIM = mix(DARK[10], LIGHT[10], t);
+        COLOR_DOTS_ON = mix(DARK[11], LIGHT[11], t);
+        COLOR_TOGGLE_OFF_BG = mix(DARK[12], LIGHT[12], t);
+        COLOR_TOGGLE_OFF_DOT = mix(DARK[13], LIGHT[13], t);
+        COLOR_SLIDER_TRACK = mix(DARK[14], LIGHT[14], t);
+        COLOR_TAB_ACTIVE = mix(DARK[15], LIGHT[15], t);
+        COLOR_DOCK_BG = mix(DARK[16], LIGHT[16], t);
+        COLOR_DOCK_BORDER = mix(DARK[17], LIGHT[17], t);
+        COLOR_SUN = mix(DARK[18], LIGHT[18], t);
     }
 
     // ---------- Текст (Inter) ----------
@@ -541,7 +633,7 @@ public class ClickGuiScreen extends Screen {
                     bindLabels.put(bind, caption);
                 }
             }
-            textC(g, fit(caption, boxW - 8, bindFitCache), boxX + boxW / 2.0f, y + 7, COLOR_TEXT_ACTIVE);
+            textC(g, fit(caption, boxW - 8, bindFitCache), boxX + boxW / 2.0f, y + 7, waiting ? 0xFFFFFFFF : COLOR_TEXT_ACTIVE);
         } else if (row.setting instanceof Module.SliderSetting slider) {
             text(g, slider.name, x, y + 2, COLOR_TEXT_MUTED);
             String value = row.value.of(slider.get());
@@ -556,7 +648,8 @@ public class ClickGuiScreen extends Screen {
             int step = w / COLOR_PRESETS.length;
             for (int i = 0; i < COLOR_PRESETS.length; i++) {
                 int px = x + i * step + (step - 12) / 2;
-                if (color.get() == COLOR_PRESETS[i]) dot(g, px - 2, y + 18, 16, 0xFFFFFFFF);
+                if (color.get() == COLOR_PRESETS[i]) dot(g, px - 2, y + 18, 16, COLOR_TEXT_ACTIVE);
+                dot(g, px - 1, y + 19, 14, COLOR_TOGGLE_OFF_BG);
                 dot(g, px, y + 20, 12, 0xFF000000 | COLOR_PRESETS[i]);
             }
 
@@ -576,7 +669,7 @@ public class ClickGuiScreen extends Screen {
         pill(g, x, y, w, 4, COLOR_SLIDER_TRACK);
         int fill = Math.max(4, (int) (w * percent));
         pill(g, x, y, fill, 4, color);
-        rr(g, x + fill - 2, y - 3, 4, 10, 2, 0xFFFFFFFF);
+        rr(g, x + fill - 2, y - 3, 4, 10, 2, mix(0xFFFFFFFF, 0xFF3D4053, themeT));
     }
 
     private boolean clickSettingRow(SettingRow row, int mouseX, int mouseY, int button) {
@@ -686,11 +779,13 @@ public class ClickGuiScreen extends Screen {
         List<Waypoint> list = layout.waypointList;
 
         rr(g, x, y + 2, half, 20, 6, inside(mouseX, mouseY, x, y + 2, half, 20) ? accent : COLOR_TAB_ACTIVE);
-        textC(g, "+ Add My Pos", x + half / 2.0f, y + 8, COLOR_TEXT_ACTIVE);
+        textC(g, "+ Add My Pos", x + half / 2.0f, y + 8,
+                inside(mouseX, mouseY, x, y + 2, half, 20) ? 0xFFFFFFFF : COLOR_TEXT_ACTIVE);
         int clearX = x + half + 6;
         rr(g, clearX, y + 2, half, 20, 6,
                 inside(mouseX, mouseY, clearX, y + 2, half, 20) ? 0xFF8A3345 : COLOR_TAB_ACTIVE);
-        textC(g, "Clear All", clearX + half / 2.0f, y + 8, COLOR_TEXT_ACTIVE);
+        textC(g, "Clear All", clearX + half / 2.0f, y + 8,
+                inside(mouseX, mouseY, clearX, y + 2, half, 20) ? 0xFFFFFFFF : COLOR_TEXT_ACTIVE);
 
         if (shownWaypointCount != list.size()) {
             shownWaypointCount = list.size();
@@ -800,7 +895,8 @@ public class ClickGuiScreen extends Screen {
         int w = layout.frWidth;
 
         rr(g, x, y + 2, w, 20, 6, inside(mouseX, mouseY, x, y + 2, w, 20) ? 0xFF8A3345 : COLOR_TAB_ACTIVE);
-        textC(g, "Clear All", x + w / 2.0f, y + 8, COLOR_TEXT_ACTIVE);
+        textC(g, "Clear All", x + w / 2.0f, y + 8,
+                inside(mouseX, mouseY, x, y + 2, w, 20) ? 0xFFFFFFFF : COLOR_TEXT_ACTIVE);
         text(g, "Friends: " + layout.friendNames.size(), x, y + 30, COLOR_TEXT_DIM);
 
         int rowY = y + FR_HEAD;
@@ -956,12 +1052,18 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+        refreshColors();
         Layout layout = computeLayout();
         int accent = accentColor();
 
-        graphics.fill(0, 0, this.width, this.height, 0x66000000);
+        graphics.fill(0, 0, this.width, this.height, mix(0x66000000, 0x40101428, themeT));
         HudDragManager.renderAllHudWidgets(graphics, mouseX, mouseY);
 
+        // мягкая тень панели
+        for (int i = 6; i >= 2; i -= 2) {
+            rr(graphics, layout.panelX - i, layout.panelY - i + 3, PANEL_WIDTH + i * 2, PANEL_HEIGHT + i * 2,
+                    PANEL_RADIUS + i, mix(0x14000000, 0x0C1A1C3A, themeT));
+        }
         rr(graphics, layout.panelX, layout.panelY, PANEL_WIDTH, PANEL_HEIGHT,
                 PANEL_RADIUS, COLOR_PANEL_BG);
 
@@ -1040,14 +1142,42 @@ public class ClickGuiScreen extends Screen {
         int searchX = rightX - 92;
         int settingsX = rightX - 64;
 
-        icon(g, SmoothIconRenderer.Icon.SUN, themeX - 2, iconY - 2, 16,
-                iconHover(mouseX, mouseY, themeX, y) ? 0xFFFFA85C : COLOR_SUN);
+        drawThemeIcon(g, themeX + 6, iconY + 6, iconHover(mouseX, mouseY, themeX, y));
+
+        int paletteX = rightX - 148;
+        boolean paletteHover = iconHover(mouseX, mouseY, paletteX, y);
+        icon(g, SmoothIconRenderer.Icon.DROP, paletteX - 1, iconY - 1, 14, accent);
+        if (paletteHover) {
+            int w = tw(palette.title) + 12;
+            int tipX = paletteX + 6 - w / 2;
+            rrBorder(g, tipX, y + 43, w, 15, 5, COLOR_DOCK_BG, COLOR_DOCK_BORDER);
+            text(g, palette.title, tipX + 6, y + 46, COLOR_TEXT_ACTIVE);
+        }
+
         icon(g, SmoothIconRenderer.Icon.SEARCH, searchX - 1, iconY - 1, 14,
                 (searchFocused || iconHover(mouseX, mouseY, searchX, y)) ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
         icon(g, SmoothIconRenderer.Icon.SETTINGS, settingsX - 1, iconY - 1, 14,
                 iconHover(mouseX, mouseY, settingsX, y) ? COLOR_TEXT_ACTIVE : COLOR_TEXT_MUTED);
 
         drawPlayerHead(g, rightX - 26, y + 19, 22);
+    }
+
+    /** Солнце и луна перетекают друг в друга с поворотом. */
+    private void drawThemeIcon(GuiGraphicsExtractor g, int cx, int cy, boolean hovered) {
+        int color = hovered ? COLOR_TEXT_ACTIVE : COLOR_SUN;
+        drawSpinIcon(g, SmoothIconRenderer.Icon.MOON, cx, cy, 1.0f - themeT, themeT * 1.6f, color);
+        drawSpinIcon(g, SmoothIconRenderer.Icon.SUN, cx, cy, themeT, (themeT - 1.0f) * 1.6f, color);
+    }
+
+    private void drawSpinIcon(GuiGraphicsExtractor g, SmoothIconRenderer.Icon image,
+                              int cx, int cy, float alpha, float angle, int color) {
+        if (alpha <= 0.02f) return;
+        g.pose().pushMatrix();
+        g.pose().translate((float) cx, (float) cy);
+        g.pose().rotate(angle);
+        g.pose().scale(0.6f + 0.4f * alpha, 0.6f + 0.4f * alpha);
+        icon(g, image, -8, -8, 16, GlowRender.fade(color, alpha));
+        g.pose().popMatrix();
     }
 
     private void drawPlayerHead(GuiGraphicsExtractor g, int ax, int ay, int size) {
@@ -1173,7 +1303,7 @@ public class ClickGuiScreen extends Screen {
         int fillW = Math.max(sl.barHeight, (int) (sl.sliderWidth * percent));
 
         pill(g, sl.sliderX, sl.barY, fillW, sl.barHeight, accent);
-        rr(g, sl.sliderX + fillW - 2, sl.barY - 3, 4, sl.barHeight + 6, 2, 0xFFFFFFFF);
+        rr(g, sl.sliderX + fillW - 2, sl.barY - 3, 4, sl.barHeight + 6, 2, mix(0xFFFFFFFF, 0xFF3D4053, themeT));
     }
 
     // ---------- Dock ----------
@@ -1285,7 +1415,7 @@ public class ClickGuiScreen extends Screen {
                             activeCategory = CATEGORIES[i];
                             setSearchQuery("");
                         } else {
-                            themeIndex = (themeIndex + 1) % ACCENT_COLORS.length;
+                            setLightMode(!lightMode);
                         }
                         return true;
                     }
@@ -1307,7 +1437,12 @@ public class ClickGuiScreen extends Screen {
             int settingsX = rightX - 64;
 
             if (left && iconHover(mouseX, mouseY, themeX, panelY)) {
-                themeIndex = (themeIndex + 1) % ACCENT_COLORS.length;
+                setLightMode(!lightMode);
+                return true;
+            }
+
+            if (left && iconHover(mouseX, mouseY, rightX - 148, panelY)) {
+                nextPalette();
                 return true;
             }
 
@@ -1511,6 +1646,7 @@ public class ClickGuiScreen extends Screen {
     @Override
     public void onClose() {
         setSearchFocused(false);
+        ConfigManager.save();
         super.onClose();
     }
 
