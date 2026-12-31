@@ -10,7 +10,8 @@
     "ChatCommandMixin",
     "FirstPersonHandsAndItemsRendererMixin",
     "FriendGlowMixin",
-    "FriendNameTagMixin"
+    "FriendNameTagMixin",
+    "GlassBlurMixin"
   ],
   "injectors": {
     "defaultRequire": 1
