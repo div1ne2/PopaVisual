@@ -9,7 +9,6 @@ import net.minecraft.client.gui.screens.ChatScreen;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -215,6 +214,7 @@ public final class HudDragManager {
     }
 
     public static boolean shouldShow(Module m) {
+        if (m instanceof InterfaceModule) return false;
         Minecraft mc = Minecraft.getInstance();
         boolean isEditorScreen = mc.gui.screen() instanceof ClickGuiScreen
                 || mc.gui.screen() instanceof ChatScreen;
@@ -228,20 +228,17 @@ public final class HudDragManager {
     // ---------- Сохранение ----------
 
     public static void save() {
-        Properties p = new Properties();
-        for (Module m : ModuleManager.MODULES) {
-            if (m.getCategory() != Module.Category.HUD) continue;
-            p.setProperty(m.getName() + ".x", Integer.toString(m.getX()));
-            p.setProperty(m.getName() + ".y", Integer.toString(m.getY()));
-            p.setProperty(m.getName() + ".scale", Float.toString(getScale(m)));
-        }
-        try (OutputStream out = Files.newOutputStream(CONFIG_FILE)) {
-            p.store(out, "PopaVisuals HUD positions");
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
+        ConfigManager.save();
     }
 
+    /** Масштаб из конфига, без подгонки под экран. */
+    static void restoreScale(Module m, float s) {
+        s = Math.max(SCALE_MIN, Math.min(SCALE_MAX, s));
+        if (Math.abs(s - 1.0f) < 0.001f) SCALES.remove(m);
+        else SCALES.put(m, s);
+    }
+
+    /** Старый popavisuals_hud.properties читается один раз для переноса позиций. */
     public static void load() {
         if (!Files.exists(CONFIG_FILE)) return;
         Properties p = new Properties();

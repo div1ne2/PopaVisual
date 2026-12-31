@@ -143,7 +143,6 @@ public class TargetHUD extends Module {
         int accent = ClickGuiScreen.themeColor();
         int accent2 = ClickGuiScreen.themeColor2();
 
-        int cardBg = ClickGuiScreen.mix(0xDC101016, 0xEBF0F2F8, light);
         int innerBg = ClickGuiScreen.mix(0xFF1B1A24, 0xFFE2E5EF, light);
         int textMain = ClickGuiScreen.mix(0xFFFFFFFF, 0xFF17182A, light);
         int textMuted = ClickGuiScreen.mix(0xFF8B8D9B, 0xFF656879, light);
@@ -155,13 +154,7 @@ public class TargetHUD extends Module {
         g.pose().scale(scale, scale);
         g.pose().translate(-(x + WIDTH / 2.0f), -(y + HEIGHT / 2.0f));
 
-        // тень и карточка
-        for (int i = 4; i >= 2; i -= 2) {
-            SmoothIconRenderer.roundedRect(g, x - i, y - i + 2, WIDTH + i * 2, HEIGHT + i * 2,
-                    8 + i, fade(0x16000000, a));
-        }
-        SmoothIconRenderer.borderedRoundedRect(g, x, y, WIDTH, HEIGHT, 8,
-                fade(cardBg, a), fade((accent & 0xFFFFFF) | 0x40000000, a));
+        GlowRender.drawGlassPanel(g, x, y, WIDTH, HEIGHT, InterfaceModule.radius(), a);
 
         int ax = x + PAD;
         int ay = y + (HEIGHT - AVATAR) / 2;

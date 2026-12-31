@@ -15,12 +15,6 @@ public class CoordsHUD extends Module {
     private static final int HEIGHT = 32;
     private static final int TEXT_X = 31;
 
-    private static final int CARD_BG     = 0xD90F0F14;
-    private static final int CARD_BORDER = 0x408B80C0;
-    private static final int ICON_CORE   = 0xFF0F0F14;
-    private static final int ACCENT      = 0xFF7B61FF;
-    private static final int TEXT_WHITE  = 0xFFFFFFFF;
-    private static final int TEXT_MUTED  = 0xFF8B8D9B;
 
     private int lastBX = Integer.MIN_VALUE;
     private int lastBY = Integer.MIN_VALUE;
@@ -53,15 +47,18 @@ public class CoordsHUD extends Module {
             lastWidth = Math.max(MIN_WIDTH, TEXT_X + FontHelper.textWidth(mc.font, coords) + 10);
         }
 
-        SmoothIconRenderer.borderedRoundedRect(g, x, y, lastWidth, HEIGHT, 8, CARD_BG, CARD_BORDER);
+        GlowRender.drawGlassPanel(g, x, y, lastWidth, HEIGHT);
 
-        SmoothIconRenderer.circle(g, x + 9, y + 9, 14, ACCENT);
-        SmoothIconRenderer.circle(g, x + 11, y + 11, 10, ICON_CORE);
-        SmoothIconRenderer.circle(g, x + 14, y + 14, 4, ACCENT);
+        int accent = ClickGuiScreen.themeColor();
+        SmoothIconRenderer.circle(g, x + 9, y + 9, 14, accent);
+        SmoothIconRenderer.circle(g, x + 11, y + 11, 10, ClickGuiScreen.mix(0xFF0F0F14, 0xFFF4F5FB, ClickGuiScreen.lightAmount()));
+        SmoothIconRenderer.circle(g, x + 14, y + 14, 4, accent);
 
-        FontHelper.drawText(g, mc.font, "Position", x + TEXT_X, y + 6, TEXT_MUTED, false);
-        FontHelper.drawText(g, mc.font, coords, x + TEXT_X, y + 18, TEXT_WHITE, false);
+        FontHelper.drawText(g, mc.font, "Position", x + TEXT_X, y + 6, GlowRender.textMuted(), false);
+        FontHelper.drawText(g, mc.font, coords, x + TEXT_X, y + 18, GlowRender.textMain(), false);
     }
+
+    boolean hasCustomPos() { return customPos; }
 
     @Override public int getX() { return x; }
 

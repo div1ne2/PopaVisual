@@ -8,6 +8,7 @@ import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
@@ -15,6 +16,7 @@ import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4fc;
+import org.joml.Vector2f;
 
 import java.util.function.Consumer;
 import java.util.function.IntUnaryOperator;
@@ -98,6 +100,116 @@ public final class GlowRender {
             context.submitNodeCollector().submitCustomGeometry(context.poseStack(), TYPE,
                     (pose, buffer) -> frame.accept(renderer.begin(pose, buffer, camera, null)));
         });
+    }
+
+    // ---------- Матовое стекло (GUI) ----------
+
+    public static int textMain() {
+        return ClickGuiScreen.mix(0xFFFFFFFF, 0xFF17182A, ClickGuiScreen.lightAmount());
+    }
+
+    public static int textMuted() {
+        return ClickGuiScreen.mix(0xFFA6A9B8, 0xFF565A6E, ClickGuiScreen.lightAmount());
+    }
+
+    public static void drawGlassPanel(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        drawGlassPanel(g, x, y, w, h, InterfaceModule.radius(), 1.0f);
+    }
+
+    /** Тень, размытый фон, тонировка и светящаяся рамка. alpha — общая прозрачность для анимаций. */
+    public static void drawGlassPanel(GuiGraphicsExtractor g, int x, int y, int w, int h, int radius, float alpha) {
+        if (w <= 0 || h <= 0 || alpha <= 0.01f) return;
+        int r = Math.max(0, Math.min(radius, Math.min(w, h) / 2));
+        float glow = InterfaceModule.glow();
+        float light = ClickGuiScreen.lightAmount();
+        int accent = ClickGuiScreen.themeColor() & 0xFFFFFF;
+
+        // тень: три мягких слоя
+        for (int i = 3; i >= 1; i--) {
+            SmoothIconRenderer.roundedRect(g, x - i, y - i + 2, w + i * 2, h + i * 2, r + i,
+                    fade(0xFF000000, alpha * glow * 0.07f));
+        }
+
+        if (InterfaceModule.blur() > 0.0f) blurQuad(g, x, y, w, h, r, fade(0xFFFFFFFF, alpha));
+
+        int base = ClickGuiScreen.mix(0xFF0E0E16, 0xFFF4F5FB, light);
+        int tint = ClickGuiScreen.mix(base, 0xFF000000 | accent, 0.08f);
+        SmoothIconRenderer.roundedRect(g, x, y, w, h, r, fade(tint, alpha * InterfaceModule.opacity()));
+
+        // блик сверху
+        if (w > r * 2) {
+            g.fillGradient(x + r, y + 1, x + w - r, y + Math.max(2, Math.min(h / 2, 12)),
+                    fade(0xFFFFFFFF, alpha * 0.08f), 0x00FFFFFF);
+        }
+
+        int top = ClickGuiScreen.mix(0xFFFFFFFF, 0xFF000000 | accent, 0.25f);
+        int bottom = 0xFF000000 | accent;
+        border(g, x, y, w, h, r, fade(top, alpha * (0.20f + 0.45f * glow)),
+                fade(bottom, alpha * (0.08f + 0.30f * glow)));
+    }
+
+    /** Кусок размытой текстуры, обрезанный по скруглению в физических пикселях. */
+    private static void blurQuad(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int color) {
+        GlassBlur.request();
+        Minecraft mc = Minecraft.getInstance();
+        float gs = (float) mc.getWindow().getGuiScale();
+        int screenW = mc.getWindow().getWidth();
+        int screenH = mc.getWindow().getHeight();
+
+        Vector2f a = g.pose().transformPosition(new Vector2f(x, y));
+        Vector2f b = g.pose().transformPosition(new Vector2f(x + w, y + h));
+        int x0 = Math.round(a.x * gs), y0 = Math.round(a.y * gs);
+        int x1 = Math.round(b.x * gs), y1 = Math.round(b.y * gs);
+        if (x1 <= x0 || y1 <= y0) return;
+        int pr = Math.min(Math.round(r * (x1 - x0) / (float) w), Math.min(x1 - x0, y1 - y0) / 2);
+
+        g.pose().pushMatrix();
+        g.pose().identity();
+        g.pose().scale(1.0f / gs, 1.0f / gs);
+        int start = 0;
+        while (start < pr) {
+            int in = inset(pr, start);
+            int end = start + 1;
+            while (end < pr && inset(pr, end) == in) end++;
+            blurRect(g, x0 + in, y0 + start, x1 - x0 - in * 2, end - start, screenW, screenH, color);
+            blurRect(g, x0 + in, y1 - end, x1 - x0 - in * 2, end - start, screenW, screenH, color);
+            start = end;
+        }
+        blurRect(g, x0, y0 + pr, x1 - x0, y1 - y0 - pr * 2, screenW, screenH, color);
+        g.pose().popMatrix();
+    }
+
+    private static int inset(int r, int row) {
+        double dy = r - 0.5 - row;
+        return (int) Math.ceil(r - Math.sqrt(Math.max(0.0, r * r - dy * dy)));
+    }
+
+    private static void blurRect(GuiGraphicsExtractor g, int x, int y, int w, int h,
+                                 int screenW, int screenH, int color) {
+        if (w <= 0 || h <= 0) return;
+        // render target перевёрнут по вертикали
+        g.blit(RenderPipelines.GUI_TEXTURED, GlassBlur.TEXTURE, x, y, (float) x, (float) (screenH - y),
+                w, h, w, -h, screenW, screenH, color);
+    }
+
+    private static void border(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int top, int bottom) {
+        int left = x + r, right = x + w - r;
+        g.fill(left, y, right, y + 1, top);
+        g.fill(left, y + h - 1, right, y + h, bottom);
+        g.fillGradient(x, y + r, x + 1, y + h - r, top, bottom);
+        g.fillGradient(x + w - 1, y + r, x + w, y + h - r, ClickGuiScreen.mix(top, bottom, 0.5f), bottom);
+        int prev = r;
+        for (int row = 0; row < r; row++) {
+            int in = inset(r, row);
+            int len = Math.max(1, prev - in);
+            int ct = ClickGuiScreen.mix(top, bottom, row / (float) h);
+            int cb = ClickGuiScreen.mix(top, bottom, (h - 1 - row) / (float) h);
+            g.fill(x + in, y + row, x + in + len, y + row + 1, ct);
+            g.fill(x + w - in - len, y + row, x + w - in, y + row + 1, ct);
+            g.fill(x + in, y + h - 1 - row, x + in + len, y + h - row, cb);
+            g.fill(x + w - in - len, y + h - 1 - row, x + w - in, y + h - row, cb);
+            prev = in;
+        }
     }
 
     public static float partialTick() {

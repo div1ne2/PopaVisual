@@ -42,6 +42,7 @@ public class ModuleManager {
         friends.register(waypoints);
         MODULES.add(friends);
         // HUD
+        MODULES.add(new InterfaceModule());
         MODULES.add(new WatermarkHUD());
         MODULES.add(new TargetHUD());
         MODULES.add(new CoordsHUD());

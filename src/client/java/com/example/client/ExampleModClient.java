@@ -34,6 +34,7 @@ public class ExampleModClient implements ClientModInitializer {
         ));
 
         ModuleManager.init();
+        GlassBlur.init();
         HudDragManager.load();
         CosmeticsFeatureRenderer.register();
         TrajectoryRenderer.register(ModuleManager.trajectories());

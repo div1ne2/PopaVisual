@@ -134,6 +134,13 @@ public final class ConfigManager {
                 } else if (s instanceof Module.BindSetting bind) settings.addProperty(key, bind.keyName());
             }
             json.add("settings", settings);
+            if (m.getCategory() == Module.Category.HUD && !(m instanceof InterfaceModule)) {
+                if (!(m instanceof CoordsHUD c) || c.hasCustomPos()) {
+                    json.addProperty("x", m.getX());
+                    json.addProperty("y", m.getY());
+                }
+                json.addProperty("scale", HudDragManager.getScale(m));
+            }
             modules.add(m.getName(), json);
         }
         JsonObject root = new JsonObject();
@@ -168,6 +175,11 @@ public final class ConfigManager {
                 if (json.has("enabled")) m.setEnabled(json.get("enabled").getAsBoolean());
                 JsonElement bindJson = json.get("keyBind");
                 m.setKeyBind(bindJson == null || bindJson.isJsonNull() ? null : bindJson.getAsString());
+
+                if (json.has("x") && json.has("y")) {
+                    m.setPosition(json.get("x").getAsInt(), json.get("y").getAsInt());
+                }
+                if (json.has("scale")) HudDragManager.restoreScale(m, json.get("scale").getAsFloat());
 
                 JsonObject settings = json.getAsJsonObject("settings");
                 if (settings == null) continue;

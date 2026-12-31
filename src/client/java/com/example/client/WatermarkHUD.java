@@ -17,11 +17,6 @@ public class WatermarkHUD extends Module {
     private static final int ICON = 12;
     private static final int SEP_SPACE = 13;
 
-    private static final int CARD_BG     = 0xD90F0F14;
-    private static final int CARD_BORDER = 0x408B80C0;
-    private static final int ACCENT      = 0xFF7B61FF;
-    private static final int TEXT_WHITE  = 0xFFFFFFFF;
-    private static final int TEXT_MUTED  = 0xFF8B8D9B;
     private static final int SEPARATOR   = 0x28FFFFFF;
 
     private static final String CLIENT = "PopaVisuals";
@@ -72,21 +67,22 @@ public class WatermarkHUD extends Module {
 
         refresh(mc);
 
-        SmoothIconRenderer.borderedRoundedRect(g, x, y, lastWidth, HEIGHT, 8, CARD_BG, CARD_BORDER);
+        GlowRender.drawGlassPanel(g, x, y, lastWidth, HEIGHT);
+        int main = GlowRender.textMain();
 
         int ty = y + 6;
         int cx = x + PAD;
-        SmoothIconRenderer.icon(g, SmoothIconRenderer.Icon.PULSE_LOGO, cx, y + 4, ICON, ACCENT);
+        SmoothIconRenderer.icon(g, SmoothIconRenderer.Icon.PULSE_LOGO, cx, y + 4, ICON, ClickGuiScreen.themeColor());
         cx += ICON + 6;
-        FontHelper.drawText(g, mc.font, CLIENT, cx, ty, TEXT_WHITE, false);
+        FontHelper.drawText(g, mc.font, CLIENT, cx, ty, main, false);
         cx += clientW + 5;
-        FontHelper.drawText(g, mc.font, nick, cx, ty, TEXT_MUTED, false);
+        FontHelper.drawText(g, mc.font, nick, cx, ty, GlowRender.textMuted(), false);
         cx += nickW;
         cx = separator(g, cx);
-        FontHelper.drawText(g, mc.font, ping, cx, ty, TEXT_WHITE, false);
+        FontHelper.drawText(g, mc.font, ping, cx, ty, main, false);
         cx += pingW;
         cx = separator(g, cx);
-        FontHelper.drawText(g, mc.font, fps, cx, ty, TEXT_WHITE, false);
+        FontHelper.drawText(g, mc.font, fps, cx, ty, main, false);
     }
 
     private int separator(GuiGraphicsExtractor g, int cx) {

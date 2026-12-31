@@ -184,6 +184,7 @@ public class ClickGuiScreen extends Screen {
     }
 
     private static final class SettingRow {
+        int clip;
         Module.Setting setting;
         int x, y, width;
         final ValueText value = new ValueText();
@@ -208,6 +209,7 @@ public class ClickGuiScreen extends Screen {
     }
 
     private static final class SliderRowLayout {
+        int clip;
         ViewModel module;
         boolean offHand;
         int index;
@@ -219,6 +221,7 @@ public class ClickGuiScreen extends Screen {
     }
 
     private static final class CardLayout {
+        boolean open;
         Module module;
         int x;
         int y;
@@ -283,6 +286,10 @@ public class ClickGuiScreen extends Screen {
     }
 
     private final Layout layoutCache = new Layout();
+    private final long openedAt = System.nanoTime();
+    private final Map<Module, Float> expandAnim = new HashMap<>();
+    private double scrollTarget;
+    private long animNano = System.nanoTime();
     private final List<Module> filtered = new ArrayList<>();
 
     /** Открытая палитра: null — закрыта. */
@@ -324,8 +331,8 @@ public class ClickGuiScreen extends Screen {
     }
 
     /** Тёмные и светлые значения в одном порядке с refreshColors(). */
-    private static final int[] DARK = {0xDC101016, 0x14FFFFFF, 0xFF1D1A29, 0x1AFFFFFF, 0x33FFFFFF, 0xFF171420, 0xFF1D1A29, 0xFFFFFFFF, 0xFF6E6B7B, 0xFF9A97AA, 0xFF4F4B5E, 0xFFB8B4C8, 0xFF23212C, 0xFF5A5768, 0xFF2A2736, 0xFF2A2736, 0xFF1A1824, 0x18FFFFFF, 0xFFE68A3E};
-    private static final int[] LIGHT = {0xEBF0F2F8, 0x1A1A1C2E, 0xFFFFFFFF, 0x1F1A1C2E, 0x401A1C2E, 0xFFE6E8F1, 0xFFFFFFFF, 0xFF17182A, 0xFF656879, 0xFF3D4053, 0xFF8B8EA0, 0xFF555870, 0xFFD3D6E2, 0xFFFFFFFF, 0xFFD3D6E2, 0xFFD9DCE8, 0xFAFFFFFF, 0x1F1A1C2E, 0xFFD9772B};
+    private static final int[] DARK = {0xDC101016, 0x20FFFFFF, 0x26FFFFFF, 0x1AFFFFFF, 0x40FFFFFF, 0x30000000, 0x24FFFFFF, 0xFFFFFFFF, 0xFFA09DB0, 0xFFC9C6D8, 0xFF807C92, 0xFFD0CCE0, 0x40000000, 0xFFA09DB0, 0x40FFFFFF, 0x28FFFFFF, 0xFF1A1824, 0x28FFFFFF, 0xFFE68A3E};
+    private static final int[] LIGHT = {0xEBF0F2F8, 0x221A1C2E, 0x90FFFFFF, 0x1F1A1C2E, 0x401A1C2E, 0x141A1C2E, 0x70FFFFFF, 0xFF17182A, 0xFF50536A, 0xFF33364A, 0xFF74778A, 0xFF454860, 0x301A1C2E, 0xFFFFFFFF, 0x301A1C2E, 0x221A1C2E, 0xFFF4F5FB, 0x1F1A1C2E, 0xFFD9772B};
 
     private static boolean lightMode = false;
     private static Palette palette = Palette.PURPLE;
@@ -455,6 +462,10 @@ public class ClickGuiScreen extends Screen {
         SmoothIconRenderer.borderedRoundedRect(g, x, y, w, h, r, fill, border);
     }
 
+    private static void glass(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        GlowRender.drawGlassPanel(g, x, y, w, h);
+    }
+
     private static void pill(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
         SmoothIconRenderer.pill(g, x, y, w, h, color);
     }
@@ -476,6 +487,23 @@ public class ClickGuiScreen extends Screen {
 
     private int dockY(int panelY) {
         return panelY + PANEL_HEIGHT - DOCK_OVERLAP;
+    }
+
+    private void animate() {
+        long now = System.nanoTime();
+        float dt = Math.min(0.1f, (now - animNano) / 1_000_000_000.0f);
+        animNano = now;
+        float k = 1.0f - (float) Math.exp(-16.0f * dt);
+        for (Module m : ModuleManager.MODULES) {
+            float goal = expandedModules.contains(m) ? 1.0f : 0.0f;
+            float v = expandAnim.getOrDefault(m, 0.0f);
+            v += (goal - v) * k;
+            expandAnim.put(m, Math.abs(goal - v) < 0.01f ? goal : v);
+        }
+        double diff = scrollTarget - this.scrollY;
+        // scrollY целочисленный после layout, поэтому минимальный шаг 1px
+        if (Math.abs(diff) <= 1.0) this.scrollY = scrollTarget;
+        else this.scrollY += Math.signum(diff) * Math.max(1.0, Math.abs(diff) * k);
     }
 
     private Layout computeLayout() {
@@ -502,7 +530,8 @@ public class ClickGuiScreen extends Screen {
             card.module = m;
             card.width = columnWidth;
             card.height = CARD_HEIGHT;
-            card.expanded = expandedModules.contains(m);
+            float anim = expandAnim.getOrDefault(m, 0.0f);
+            card.expanded = anim > 0.0f || expandedModules.contains(m);
             card.settingsHeight = 0;
             if (card.expanded) {
                 List<Waypoint> list = null;
@@ -519,6 +548,8 @@ public class ClickGuiScreen extends Screen {
                     card.settingsHeight += friendsHeight(layout);
                 }
             }
+            card.settingsHeight = Math.round(card.settingsHeight * anim);
+            card.open = anim >= 1.0f;
             int step = CARD_HEIGHT + card.settingsHeight + CARD_GAP;
             if (i % 2 == 0) leftY += step;
             else rightY += step;
@@ -527,6 +558,7 @@ public class ClickGuiScreen extends Screen {
         layout.maxScroll = Math.max(0, Math.max(leftY, rightY) - CARD_GAP - contentBottom);
         int scroll = (int) Math.max(0, Math.min(layout.maxScroll, this.scrollY));
         this.scrollY = scroll;
+        this.scrollTarget = Math.max(0, Math.min(layout.maxScroll, this.scrollTarget));
 
         layout.panelX = panelX;
         layout.panelY = panelY;
@@ -559,6 +591,7 @@ public class ClickGuiScreen extends Screen {
                         sl.sliderWidth = columnWidth - 28;
                         sl.barY = sl.sliderY + 14;
                         sl.barHeight = 4;
+                        sl.clip = card.y + card.height + card.settingsHeight;
                     }
                 } else {
                     int rowY = settingsY + 6;
@@ -569,6 +602,7 @@ public class ClickGuiScreen extends Screen {
                         row.x = card.x + 14;
                         row.y = rowY;
                         row.width = columnWidth - 28;
+                        row.clip = card.y + card.height + card.settingsHeight;
                         rowY += rowHeight(setting);
                     }
                     if (m instanceof Waypoints) {
@@ -588,6 +622,13 @@ public class ClickGuiScreen extends Screen {
             else rightY += step;
         }
         return layout;
+    }
+
+    private static boolean isOpen(Layout layout, Class<? extends Module> type) {
+        for (CardLayout c : layout.cards) {
+            if (type.isInstance(c.module)) return c.open;
+        }
+        return false;
     }
 
     private void updateFilteredModules() {
@@ -765,7 +806,8 @@ public class ClickGuiScreen extends Screen {
         int x = pickerX + 8;
         int y = pickerY;
         float hue = picker.hue();
-        rrBorder(g, pickerX, y, PICKER_W, PICKER_H, 8, 0xFF000000 | COLOR_DOCK_BG, COLOR_CARD_BORDER_HV);
+        glass(g, pickerX, y, PICKER_W, PICKER_H);
+        rr(g, pickerX + 1, y + 1, PICKER_W - 2, PICKER_H - 2, InterfaceModule.radius(), 0x66000000 | (COLOR_DOCK_BG & 0xFFFFFF));
         text(g, picker.name, x, y + 8, COLOR_TEXT_ACTIVE);
 
         // квадрат S/B: колонки с вертикальным градиентом до чёрного
@@ -1218,19 +1260,21 @@ public class ClickGuiScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         refreshColors();
+        animate();
         Layout layout = computeLayout();
         int accent = accentColor();
 
         graphics.fill(0, 0, this.width, this.height, mix(0x66000000, 0x40101428, themeT));
         HudDragManager.renderAllHudWidgets(graphics, mouseX, mouseY);
 
-        // мягкая тень панели
-        for (int i = 6; i >= 2; i -= 2) {
-            rr(graphics, layout.panelX - i, layout.panelY - i + 3, PANEL_WIDTH + i * 2, PANEL_HEIGHT + i * 2,
-                    PANEL_RADIUS + i, mix(0x14000000, 0x0C1A1C3A, themeT));
-        }
-        rr(graphics, layout.panelX, layout.panelY, PANEL_WIDTH, PANEL_HEIGHT,
-                PANEL_RADIUS, COLOR_PANEL_BG);
+        float t = Math.min(1.0f, (System.nanoTime() - openedAt) / 220_000_000.0f);
+        float open = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(this.width / 2.0f, this.height / 2.0f);
+        graphics.pose().scale(0.92f + 0.08f * open, 0.92f + 0.08f * open);
+        graphics.pose().translate(-this.width / 2.0f, -this.height / 2.0f);
+        GlowRender.drawGlassPanel(graphics, layout.panelX, layout.panelY, PANEL_WIDTH, PANEL_HEIGHT,
+                PANEL_RADIUS, open);
 
         drawHeader(graphics, layout, mouseX, mouseY, accent);
         graphics.fill(layout.panelX + 1, layout.panelY + HEADER_HEIGHT,
@@ -1249,29 +1293,37 @@ public class ClickGuiScreen extends Screen {
             }
             for (CardLayout card : layout.cards) {
                 if (!card.expanded) continue;
+                if (card.settingsHeight < 4) continue;
                 if (card.module instanceof ViewModel vm) {
-                    drawViewModelContainerOnce(graphics, card);
+                    if (card.settingsHeight >= TAB_HEIGHT + 8) drawViewModelContainerOnce(graphics, card);
+                    else glass(graphics, card.x + 4, card.y + card.height, card.width - 8, card.settingsHeight - 2);
                 } else if (card.module.getSettings().isEmpty()) {
                     drawEmptySettings(graphics, card);
                 } else {
-                    rr(graphics, card.x + 4, card.y + card.height, card.width - 8,
-                            card.settingsHeight - 2, 8, COLOR_SETTINGS_BG);
+                    glass(graphics, card.x + 4, card.y + card.height, card.width - 8,
+                            card.settingsHeight - 2);
                 }
             }
             for (SliderRowLayout sl : layout.sliders) {
-                drawViewModelSliderOnly(graphics, sl, accent);
+                if (sl.barY + 8 <= sl.clip) drawViewModelSliderOnly(graphics, sl, accent);
             }
             for (SettingRow row : layout.rows) {
-                drawSettingRow(graphics, row, accent);
+                if (row.y + 20 <= row.clip) drawSettingRow(graphics, row, accent);
             }
-            drawWaypoints(graphics, layout, mouseX, mouseY, accent);
-            drawFriends(graphics, layout, mouseX, mouseY, accent);
+            if (isOpen(layout, Waypoints.class)) drawWaypoints(graphics, layout, mouseX, mouseY, accent);
+            if (isOpen(layout, Friends.class)) drawFriends(graphics, layout, mouseX, mouseY, accent);
         }
 
         graphics.disableScissor();
 
         drawDock(graphics, layout, mouseX, mouseY, accent);
         drawPicker(graphics);
+        graphics.pose().popMatrix();
+    }
+
+    /** Без ванильного размытия всего экрана: стекло размывает только под панелями. */
+    @Override
+    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
     }
 
     private boolean iconHover(int mouseX, int mouseY, int iconX, int panelY) {
@@ -1316,7 +1368,7 @@ public class ClickGuiScreen extends Screen {
         if (paletteHover && picker == null) {
             int w = tw(palette.title) + 12;
             int tipX = paletteX + 6 - w / 2;
-            rrBorder(g, tipX, y + 43, w, 15, 5, COLOR_DOCK_BG, COLOR_DOCK_BORDER);
+            glass(g, tipX, y + 43, w, 15);
             text(g, palette.title, tipX + 6, y + 46, COLOR_TEXT_ACTIVE);
         }
 
@@ -1369,9 +1421,9 @@ public class ClickGuiScreen extends Screen {
                 && mouseY >= y && mouseY <= y + h;
         boolean enabled = m.isEnabled();
 
-        if (enabled || card.expanded) {
-            rrBorder(g, x, y, w, h, CARD_RADIUS, COLOR_CARD_ACTIVE,
-                    hovered ? COLOR_CARD_BORDER_HV : COLOR_CARD_BORDER);
+        glass(g, x, y, w, h);
+        if (enabled || card.expanded || hovered) {
+            rr(g, x + 1, y + 1, w - 2, h - 2, Math.max(0, InterfaceModule.radius() - 1), COLOR_CARD_ACTIVE);
         }
 
         int textColor = enabled ? COLOR_TEXT_ACTIVE : (hovered ? COLOR_TEXT_HOVER : COLOR_TEXT_MUTED);
@@ -1408,7 +1460,7 @@ public class ClickGuiScreen extends Screen {
         int dy = card.y + card.height;
         int dw = card.width - 8;
         int dh = card.settingsHeight - 2;
-        rr(g, dx, dy, dw, dh, 8, COLOR_SETTINGS_BG);
+        glass(g, dx, dy, dw, dh);
         textC(g, "No settings", dx + dw / 2.0f, dy + (dh - 8) / 2.0f, COLOR_TEXT_DIM);
     }
 
@@ -1418,7 +1470,7 @@ public class ClickGuiScreen extends Screen {
         int dropdownW = parentCard.width - 8;
         int dropdownH = parentCard.settingsHeight - 2;
 
-        rr(g, dropdownX, dropdownY, dropdownW, dropdownH, 8, COLOR_SETTINGS_BG);
+        glass(g, dropdownX, dropdownY, dropdownW, dropdownH);
 
         int tabX = dropdownX + 10;
         int tabY = dropdownY + 6;
@@ -1479,8 +1531,7 @@ public class ClickGuiScreen extends Screen {
         int dockX = dockX();
         int dockY = dockY(layout.panelY);
 
-        rrBorder(g, dockX, dockY, DOCK_WIDTH, DOCK_HEIGHT, DOCK_RADIUS,
-                COLOR_DOCK_BG, COLOR_DOCK_BORDER);
+        glass(g, dockX, dockY, DOCK_WIDTH, DOCK_HEIGHT);
 
         for (int i = 0; i < 4; i++) {
             int bx = dockX + DOCK_PAD_X + i * (DOCK_BUTTON_SIZE + DOCK_GAP);
@@ -1669,7 +1720,7 @@ public class ClickGuiScreen extends Screen {
         }
 
         for (SliderRowLayout sl : layout.sliders) {
-            if (left
+            if (left && sl.barY + 8 <= sl.clip
                     && mouseX >= sl.sliderX && mouseX <= sl.sliderX + sl.sliderWidth
                     && mouseY >= sl.barY - 6 && mouseY <= sl.barY + sl.barHeight + 6) {
                 draggingSlider = new DraggingSlider(sl.module, sl.offHand, sl.index, sl.sliderX, sl.sliderWidth);
@@ -1679,10 +1730,10 @@ public class ClickGuiScreen extends Screen {
         }
 
         for (SettingRow row : layout.rows) {
-            if (clickSettingRow(row, mouseX, mouseY, button)) return true;
+            if (row.y + 20 <= row.clip && clickSettingRow(row, mouseX, mouseY, button)) return true;
         }
-        if (left && clickWaypoints(layout, mouseX, mouseY)) return true;
-        if (left && clickFriends(layout, mouseX, mouseY)) return true;
+        if (left && isOpen(layout, Waypoints.class) && clickWaypoints(layout, mouseX, mouseY)) return true;
+        if (left && isOpen(layout, Friends.class) && clickFriends(layout, mouseX, mouseY)) return true;
 
         for (CardLayout card : layout.cards) {
             if (mouseX >= card.x && mouseX <= card.x + card.width
@@ -1760,7 +1811,7 @@ public class ClickGuiScreen extends Screen {
         Layout layout = computeLayout();
         if (mouseX >= layout.panelX && mouseX <= layout.panelX + PANEL_WIDTH
                 && mouseY >= layout.contentTop && mouseY <= layout.contentBottom) {
-            this.scrollY = Math.max(0, Math.min(layout.maxScroll, this.scrollY - scrollY * 22));
+            this.scrollTarget = Math.max(0, Math.min(layout.maxScroll, this.scrollTarget - scrollY * 30));
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);

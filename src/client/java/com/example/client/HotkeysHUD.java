@@ -7,31 +7,24 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import java.util.ArrayList;
 import java.util.List;
 
+/** Keybinds: назначенные клавиши с индикатором активности. */
 public class HotkeysHUD extends Module {
 
-    private int x = 130;
-    private int y = 170;
+    private static final int MIN_WIDTH = 130;
+    private static final int HEADER_H = 20;
+    private static final int ROW_H = 15;
 
-    private static final int MIN_WIDTH = 148;
-    private static final int HEADER_H = 22;
-    private static final int ROW_H = 16;
+    private final BooleanSetting hideInactive = add(new BooleanSetting("Hide Inactive", false));
+    private final BooleanSetting showUnbound = add(new BooleanSetting("Show Unbound", false));
 
-    private static final int CARD_BG     = 0xD90F0F14;
-    private static final int CARD_BORDER = 0x408B80C0;
-    private static final int ACCENT      = 0xFF7B61FF;
-    private static final int SEPARATOR   = 0x20FFFFFF;
-    private static final int KEY_BG      = 0xFF1B1A24;
-    private static final int KEY_TEXT    = 0xFFB9BBC9;
-    private static final int TEXT_WHITE  = 0xFFFFFFFF;
+    private record Entry(String label, String key, int keyW, boolean active) {}
 
+    private final List<Entry> entries = new ArrayList<>();
+    private int x = 6;
+    private int y = 40;
     private int lastWidth = MIN_WIDTH;
     private int lastHeight = HEADER_H;
-
-    private record BindEntry(String label, String key, int keyW) {}
-
-    private final List<BindEntry> entries = new ArrayList<>();
-    private int frameCounter = 0;
-    private boolean built = false;
+    private long nextRefresh;
 
     public HotkeysHUD() {
         super("HotkeysHUD");
@@ -41,20 +34,31 @@ public class HotkeysHUD extends Module {
     private void rebuild(Minecraft mc) {
         entries.clear();
         lastWidth = MIN_WIDTH;
-        add(mc, "ClickGUI", "RSHIFT");
+        add(mc, "ClickGUI", "RSHIFT", mc.gui.screen() instanceof ClickGuiScreen, false);
         for (Module m : ModuleManager.MODULES) {
-            if (m == this) continue;
+            if (m.getCategory() == Category.HUD) continue;
+            boolean bound = false;
             String kb = m.getKeyBind();
-            if (kb != null && !kb.isEmpty()) add(mc, m.getName(), kb);
+            if (kb != null && !kb.isEmpty()) {
+                add(mc, m.getName(), kb, m.isEnabled(), hideInactive.get());
+                bound = true;
+            }
+            for (Setting s : m.getSettings()) {
+                if (s instanceof BindSetting bind && !"NONE".equals(bind.label())) {
+                    add(mc, m.getName(), bind.label(), m.isEnabled(), hideInactive.get());
+                    bound = true;
+                }
+            }
+            if (!bound && showUnbound.get()) add(mc, m.getName(), "-", m.isEnabled(), hideInactive.get());
         }
-        lastHeight = HEADER_H + entries.size() * ROW_H + 6;
-        built = true;
+        lastHeight = HEADER_H + entries.size() * ROW_H + 4;
     }
 
-    private void add(Minecraft mc, String label, String key) {
-        int keyW = Math.max(16, FontHelper.textWidth(mc.font, key) + 10);
-        entries.add(new BindEntry(label, key, keyW));
-        lastWidth = Math.max(lastWidth, FontHelper.textWidth(mc.font, label) + keyW + 30);
+    private void add(Minecraft mc, String label, String key, boolean active, boolean onlyActive) {
+        if (onlyActive && !active) return;
+        int keyW = Math.max(16, mc.font.width(key) + 8);
+        entries.add(new Entry(label, key, keyW, active));
+        lastWidth = Math.max(lastWidth, mc.font.width(label) + keyW + 34);
     }
 
     @Override
@@ -62,26 +66,27 @@ public class HotkeysHUD extends Module {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.gui.hud.isHidden()) return;
 
-        if (!built || ++frameCounter >= 30) {
-            frameCounter = 0;
+        long now = System.currentTimeMillis();
+        if (now >= nextRefresh) {
+            nextRefresh = now + 200;
             rebuild(mc);
         }
 
-        SmoothIconRenderer.borderedRoundedRect(g, x, y, lastWidth, lastHeight, 8, CARD_BG, CARD_BORDER);
+        int accent = ClickGuiScreen.themeColor();
+        GlowRender.drawGlassPanel(g, x, y, lastWidth, lastHeight);
+        SmoothIconRenderer.icon(g, SmoothIconRenderer.Icon.DOCK_SLIDERS, x + 8, y + 5, 10, accent);
+        FontHelper.drawText(g, mc.font, "Keybinds", x + 23, y + 6, GlowRender.textMain(), false);
+        g.fill(x + 8, y + HEADER_H - 1, x + lastWidth - 8, y + HEADER_H, 0x28FFFFFF);
 
-        SmoothIconRenderer.icon(g, SmoothIconRenderer.Icon.DOCK_SLIDERS, x + 8, y + 6, 10, ACCENT);
-        FontHelper.drawText(g, mc.font, "Hotkeys", x + 23, y + 7, TEXT_WHITE, false);
-        g.fill(x + 8, y + HEADER_H - 1, x + lastWidth - 8, y + HEADER_H, SEPARATOR);
-
-        int ry = y + HEADER_H + 3;
-        for (int i = 0, n = entries.size(); i < n; i++) {
-            BindEntry e = entries.get(i);
-            FontHelper.drawText(g, mc.font, e.label(), x + 9, ry + 3, TEXT_WHITE, false);
-
-            int kx = x + lastWidth - e.keyW() - 7;
-            SmoothIconRenderer.roundedRect(g, kx, ry, e.keyW(), 13, 4, KEY_BG);
-            FontHelper.drawCentered(g, mc.font, e.key(), kx + e.keyW() / 2.0f, ry + 3, KEY_TEXT, false);
-
+        int ry = y + HEADER_H + 2;
+        for (Entry e : entries) {
+            SmoothIconRenderer.circle(g, x + 9, ry + 4, 5,
+                    e.active() ? accent : GlowRender.fade(GlowRender.textMuted(), 0.4f));
+            FontHelper.drawText(g, mc.font, e.label(), x + 19, ry + 3,
+                    e.active() ? GlowRender.textMain() : GlowRender.textMuted(), false);
+            int kx = x + lastWidth - e.keyW() - 6;
+            SmoothIconRenderer.roundedRect(g, kx, ry, e.keyW(), 13, 4, 0x40000000);
+            FontHelper.drawCentered(g, mc.font, e.key(), kx + e.keyW() / 2.0f, ry + 3, 0xFFE4E5EE, false);
             ry += ROW_H;
         }
     }
