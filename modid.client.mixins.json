@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.example.client.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "AmbienceBiomeMixin",
+    "AmbienceFogMixin",
+    "AmbienceLevelMixin",
+    "ChatCommandMixin",
+    "FirstPersonHandsAndItemsRendererMixin",
+    "FriendGlowMixin",
+    "FriendNameTagMixin",
+    "GlassBlurMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
